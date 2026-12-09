@@ -181,17 +181,19 @@ AccessControlInfo:
     QueryProcessMemory: 125
 
   InterruptNumbers:
+  # makerom の上限は 34 個。セーブの読み書き (fs:USER)・タイトル一覧 (am:net/am:u)・画面と入力に要るものを中心に入れる
   ServiceAccessControl:
    - APT:U
-   - $hioFIO
-   - $hostio0
-   - $hostio1
    - ac:u
+   - am:net
+   - am:u
    - boss:U
    - cam:u
    - cecd:u
    - cfg:nor
    - cfg:u
+   - cfg:s
+   - cfg:i
    - csnd:SND
    - dsp::DSP
    - frd:u
@@ -205,19 +207,14 @@ AccessControlInfo:
    - ir:USER
    - mic:u
    - ndm:u
-   - news:s
-   - nwm::EXT
+   - news:u
    - nwm::UDS
-   - ptm:sysm
    - ptm:u
-   - pxi:dev
+   - ptm:sysm
+   - ps:ps
    - soc:U
    - ssl:C
    - y2r:u
-   - am:net
-   - cfg:s
-   - cfg:i
-   - ps:ps
 
 SystemControlInfo:
   SaveDataSize: 0KB
