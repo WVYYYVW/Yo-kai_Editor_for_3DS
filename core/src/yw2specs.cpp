@@ -337,6 +337,18 @@ bool GameData::load(const std::function<std::string(const std::string&)>& readTs
     std::string c = readTsv("creature"), u = readTsv("consume");
     if (!c.empty() && c.back() != '\n') c += '\n';
     ok &= item.loadTsv(c + u);
+    // 妖怪ウォッチ3 だけの表 (無ければ空のまま)
+    auto opt = [&](DataTable& t, const char* name) {
+        std::string text = readTsv(name);
+        if (!text.empty()) t.loadTsv(text);
+    };
+    opt(hackslash, "hackslash");
+    opt(bustersEquipment, "busters_equipment");
+    opt(bustersTreasure, "busters_hidden_treasure");
+    opt(map, "map");
+    std::string h = readTsv("hackslash"), be = readTsv("busters_equipment");
+    if (!h.empty() && h.back() != '\n') h += '\n';
+    if (!h.empty() || !be.empty()) bustersItem.loadTsv(h + be);
     return ok;
 }
 

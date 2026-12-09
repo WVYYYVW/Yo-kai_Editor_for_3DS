@@ -14,6 +14,9 @@ namespace yw {
 struct GameData {
     DataTable youkai, youkaiNum, soul, consume, equipment, important, creature, ai;
     DataTable item;          // どうぐ一覧で選べるもの = いきもの (creature) + どうぐ (consume)
+    // 妖怪ウォッチ3 だけの表 (無いゲームでは空のまま)
+    DataTable hackslash, bustersEquipment, bustersTreasure, map;
+    DataTable bustersItem;   // バスターズのアイテムボックス・ポーチで選べるもの = hackslash + busters_equipment
     // name → TSV の中身 を返す関数で読み込む (3DS では romfs、PC ではファイル)
     bool load(const std::function<std::string(const std::string& name)>& readTsv);
 };
@@ -29,6 +32,7 @@ struct GameSpecs {
     EntrySpec youkai;                    // ともだち妖怪
     std::vector<EntrySpec> lists;        // どうぐ・そうび・だいじなもの・魂 (メニューに並ぶ順)
     std::vector<uint16_t> listBase;      // lists ごとの番号1 の基準値 (自動付番用)
+    std::vector<std::string> listGroup;  // lists ごとのメニューのまとまり (空ならメニューに直接出す)
     EntrySpec player;                    // プレイヤーの情報 (1 枠だけの一覧として扱う)
     std::vector<EntrySpec> playerExtra;
     // 図鑑 (妖怪大辞典): 図鑑番号 n (1〜) の 見た / ともだちになった
@@ -44,6 +48,8 @@ struct GameSpecs {
 
 // 妖怪ウォッチ2 の定義を作る。d と s は呼び出し後も同じ場所にあること (関数が指し続ける)
 void setupYw2Specs(const SaveBody& body, const GameData& d, GameSpecs& s);
+// 妖怪ウォッチ3 の定義を作る (docs/spec_yw3_tabs.md)。条件は setupYw2Specs と同じ
+void setupYw3Specs(const SaveBody& body, const GameData& d, GameSpecs& s);
 // 一覧の自動付番 (ID が 0 でない枠に、番号1 = base + k、番号2 = k + 1)。振り直した数を返す
 int autoNumber(SaveBody& b, const EntrySpec& s, uint16_t base);
 

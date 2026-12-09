@@ -23,7 +23,7 @@ INCLUDES    := source ../core/include
 ROMFS       := romfs
 
 APP_TITLE        := 妖怪ウォッチ セーブエディタ
-APP_DESCRIPTION  := 妖怪ウォッチ2 のセーブを 3DS 上で編集
+APP_DESCRIPTION  := 妖怪ウォッチ2・3 のセーブを 3DS 上で編集
 APP_AUTHOR       := WVYYYVW
 APP_PRODUCT_CODE := CTR-H-YKED
 APP_UNIQUE_ID    := 0xF7E52

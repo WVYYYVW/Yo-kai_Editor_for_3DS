@@ -1,5 +1,6 @@
 #include "app.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <dirent.h>
 #include <fstream>
@@ -65,16 +66,14 @@ bool App::openSlot(int slotNo, std::string& err) {
     slot = slotNo;
     originalGame = game;
     dirty = false;
-    if (save.body.game != yw::Game::YW2) {
-        err = "このゲームの編集にはまだ対応していません";
-        return false;
-    }
     setLoadingStep("妖怪とアイテムの表を読み込み中");
+    data = GameData{};
     if (!loadGameData(data, save.body.game, "ja")) {
         err = "データ表 (romfs) を読めません";
         return false;
     }
-    yw::setupYw2Specs(save.body, data, specs);
+    if (save.body.game == yw::Game::YW3) yw::setupYw3Specs(save.body, data, specs);
+    else yw::setupYw2Specs(save.body, data, specs);
     return true;
 }
 
@@ -346,9 +345,29 @@ public:
         // 下画面のボタン (PKSM のような大きなボタンの格子)
         items.push_back({"妖怪大辞典", [] { push(makeMedallium()); }});
         items.push_back({"ともだち妖怪", [] { push(makeEntryList(&the().specs.youkai, true)); }});
-        for (auto& l : the().specs.lists) {
-            const yw::EntrySpec* p = &l;
-            items.push_back({l.name, [p] { push(makeEntryList(p, false)); }});
+        // 一覧。まとまり (イナホの持ち物 など) があるものは、ボタン 1 つから選ぶ
+        const auto& sp = the().specs;
+        std::vector<std::string> groups;
+        for (size_t k = 0; k < sp.lists.size(); ++k) {
+            std::string grp = k < sp.listGroup.size() ? sp.listGroup[k] : "";
+            const yw::EntrySpec* p = &sp.lists[k];
+            if (grp.empty()) {
+                items.push_back({p->name, [p] { push(makeEntryList(p, false)); }});
+            } else if (std::find(groups.begin(), groups.end(), grp) == groups.end()) {
+                groups.push_back(grp);
+                items.push_back({grp, [grp] {
+                    const auto& s = the().specs;
+                    std::vector<const yw::EntrySpec*> member;
+                    std::vector<std::string> names;
+                    for (size_t j = 0; j < s.lists.size(); ++j)
+                        if (j < s.listGroup.size() && s.listGroup[j] == grp) {
+                            member.push_back(&s.lists[j]);
+                            names.push_back(s.lists[j].name);
+                        }
+                    int c = choose(grp, names);
+                    if (c >= 0) push(makeEntryList(member[c], false));
+                }});
+            }
         }
         items.push_back({"プレイヤー", [] { push(makePlayer()); }});
         items.push_back({"コード適用", [] { push(makeCheatCode()); }});

@@ -36,11 +36,14 @@ static std::string readText(const std::string& path) {
 static bool setup(const yw::SaveFile& sf, const std::string& romfs, yw::GameData& d, yw::GameSpecs& s) {
     Bytes t = readFile((romfs + "/data/sjis.bin").c_str());
     if (!yw::setSjisTable(t)) { std::fprintf(stderr, "sjis.bin を読めません\n"); return false; }
-    if (!d.load([&](const std::string& n) { return readText(romfs + "/data/yw2/" + n + ".ja.tsv"); })) {
+    bool yw3 = sf.body.game == yw::Game::YW3;
+    std::string dir = romfs + (yw3 ? "/data/yw3/" : "/data/yw2/");
+    if (!d.load([&](const std::string& n) { return readText(dir + n + ".ja.tsv"); })) {
         std::fprintf(stderr, "データ表を読めません\n");
         return false;
     }
-    yw::setupYw2Specs(sf.body, d, s);
+    if (yw3) yw::setupYw3Specs(sf.body, d, s);
+    else yw::setupYw2Specs(sf.body, d, s);
     return true;
 }
 
@@ -127,7 +130,7 @@ int main(int argc, char** argv) {
                 for (uint32_t i = 0; i < 3; ++i) showEntry(b, l, i);
             }
             int seen = 0, fr = 0;
-            for (int n = 1; n <= 448; ++n) { seen += sp.seen(b, n); fr += sp.befriended(b, n); }
+            for (auto& ent : d.youkaiNum.entries()) { seen += sp.seen(b, ent.index); fr += sp.befriended(b, ent.index); }
             std::printf("大辞典 見た=%d ともだち=%d\n", seen, fr);
             return 0;
         }
@@ -153,8 +156,12 @@ int main(int argc, char** argv) {
         yw::writeField(e, *field(sp.youkai, "sc0"), -5);
         yw::writeField(e, *field(sp.youkai, "level"), 42);
         yw::writeEntry(b, sp.youkai, idx, e);
-        yw::EntrySpec& items = sp.lists[0];
+        // 空きのある、個数のある一覧 (妖怪ウォッチ3 の実セーブはどうぐが 620 個全部うまっている)
+        size_t li = 0;
+        while (li + 1 < sp.lists.size() && (!field(sp.lists[li], "count") || yw::firstEmpty(b, sp.lists[li]) < 0)) ++li;
+        yw::EntrySpec& items = sp.lists[li];
         int it = yw::firstEmpty(b, items);
+        std::printf("     追加を試す一覧: %s [%d]\n", items.name.c_str(), it);
         Bytes ie(items.size, 0);
         yw::writeField(ie, *field(items, "id"), d.consume.entries()[0].id);
         yw::writeField(ie, *field(items, "count"), 55);
@@ -185,7 +192,8 @@ int main(int argc, char** argv) {
         uint32_t ord = static_cast<uint32_t>(yw::readField(re, *field(sp.youkai, "num1")) |
                                              yw::readField(re, *field(sp.youkai, "num2")) << 16);
         bool inOrder = false;
-        for (uint32_t o = 0; o < 0x658; o += 4) inOrder |= static_cast<uint32_t>(rb.read(0x0a, o, 4)) == ord;
+        for (uint32_t o = 0; rb.find(0x0a) && o + 4 <= rb.find(0x0a)->size; o += 4)
+            inOrder |= static_cast<uint32_t>(rb.read(0x0a, o, 4)) == ord;
         ng += check(inOrder, "妖怪の並び (0x0a) に新しい妖怪が入った");
         ng += check(yw::readField(yw::readEntry(rb, items, it), *field(items, "count")) == 55, "どうぐ 追加 ×55");
         ng += check(sp.seen(rb, 1) && sp.befriended(rb, 1) && !sp.seen(rb, 2) && !sp.befriended(rb, 2), "大辞典 1=ともだち 2=なし");
@@ -195,7 +203,7 @@ int main(int argc, char** argv) {
         orig.load(game, head);
         for (const yw::Section* sec : rb.all()) {
             if (!sec->children.empty()) continue;
-            if (sec->id == 0x01 || sec->id == 0x04 || sec->id == 0x07 || sec->id == 0x09 || sec->id == 0x0a) continue;
+            if (sec->id == 0x01 || sec->id == items.section || sec->id == 0x07 || sec->id == 0x09 || sec->id == 0x0a) continue;
             if (orig.body.readBytes(sec->id, 0, sec->size) != rb.readBytes(sec->id, 0, sec->size)) {
                 std::printf("     変わったセクション: %02x\n", sec->id);
                 othersSame = false;
@@ -208,7 +216,9 @@ int main(int argc, char** argv) {
         for (uint32_t i = 0; i < sp.youkai.count; ++i) {
             Bytes x = yw::readEntry(rb, sp.youkai, i);
             if (yw::entryIsEmpty(sp.youkai, x)) continue;
-            if ((x[0x40] & 1) || x[0x40] / 2 + x[0x41] + x[0x42] + x[0x43] + x[0x44] != 40) ivOk = false;
+            if (!d.youkai.byId(static_cast<uint32_t>(yw::readField(x, *field(sp.youkai, "id"))))) continue;
+            const uint8_t* iv = &x[field(sp.youkai, "iv0")->offset];
+            if ((iv[0] & 1) || iv[0] / 2 + iv[1] + iv[2] + iv[3] + iv[4] != 40) ivOk = false;
         }
         ng += check(ivOk, "IVを修正 のあと全員の IV が条件を満たす");
         writeFile(argv[5], out);

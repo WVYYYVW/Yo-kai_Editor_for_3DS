@@ -25,7 +25,10 @@ for t in tables:
         rows = []
         for item in ET.parse(path).getroot().iter('item'):
             name = (item.get('name') or '').replace('\t', ' ').replace('\n', ' ')
-            rows.append('%s\t%s\t%s' % (item.get('id', ''), item.get('index', ''), name))
+            index = item.get('index', '')
+            if yw3 and t == 'youkaiNum':      # Editor 3 の youkaiNum は id がそのまま図鑑番号 (index は無い)
+                index = item.get('id', '')
+            rows.append('%s\t%s\t%s' % (item.get('id', ''), index, name))
         with open(os.path.join(dst, '%s.%s.tsv' % (t, lang)), 'w', encoding='utf-8', newline='\n') as f:
             f.write('\n'.join(rows) + '\n')
         print('%-10s %s %4d' % (t, lang, len(rows)))
