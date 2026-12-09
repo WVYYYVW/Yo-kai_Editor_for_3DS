@@ -2,6 +2,7 @@
 #pragma once
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "ywcore/editor.hpp"
@@ -77,6 +78,8 @@ struct GameSpecs {
     std::function<int(SaveBody&)> clearHeldItems;
     // 妖怪の持ち物の場所 (FieldKind::Held の項目の offset ごと)
     std::vector<HeldSlot> heldSlots;
+    // 妖怪を複製するとき、元の妖怪から写さない部分 (位置, 長さ)。番号1・番号2・入手番号など、1 体ごとに違うべき値
+    std::vector<std::pair<uint32_t, uint32_t>> youkaiOwnBytes;
     bool japanese = true, shinuchi = true;
 };
 
@@ -96,6 +99,9 @@ int addAllMissing(SaveBody& b, const EntrySpec& s, const DataTable& t, uint16_t 
 const HeldSlot* findHeldSlot(const GameSpecs& s, uint32_t offset);
 // 持たせられる物の一覧 (持っている そうび・魂。持たせられない物も available = false で入れる)
 std::vector<HeldChoice> heldChoices(const SaveBody& b, const GameSpecs& s, uint32_t offset);
+// 妖怪を複製する: addYoukai で同じ種類の新しい枠を作り (番号・入手番号・並びはそこで決まる)、
+// youkaiOwnBytes を除いた中身を元の枠から写す。持ち物 (heldSlots) は外す (同じ物を 2 体に持たせないため)
+bool duplicateYoukai(SaveBody& b, const GameSpecs& s, uint32_t srcIndex, int& newIndex, std::string& err);
 // キーから名前 (見つからなければ「番号 n1-n2」)
 std::string heldName(const SaveBody& b, const GameSpecs& s, uint32_t offset, uint32_t key);
 // 妖怪 youkaiIndex に key の物を持たせる (0 なら外す)。前の物の「持たせている数 / 印」を戻し、新しい物に付ける

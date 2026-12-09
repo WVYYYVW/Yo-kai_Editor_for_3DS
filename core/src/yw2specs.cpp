@@ -194,6 +194,22 @@ std::string heldName(const SaveBody& b, const GameSpecs& s, uint32_t offset, uin
     return "(見つからない 番号 " + std::to_string(key & 0xFFFF) + "-" + std::to_string(key >> 16) + ")";
 }
 
+bool duplicateYoukai(SaveBody& b, const GameSpecs& s, uint32_t srcIndex, int& newIndex, std::string& err) {
+    if (srcIndex >= s.youkai.count) { err = "妖怪の枠が見つかりません。"; return false; }
+    Bytes src = readEntry(b, s.youkai, srcIndex);
+    if (idIsZero(src)) { err = "空きの枠は複製できません。"; return false; }
+    if (!s.addYoukai) { err = "このゲームでは妖怪を加えられません。"; return false; }
+    if (!s.addYoukai(b, rd32(src, 4), newIndex, err)) return false;
+    Bytes made = readEntry(b, s.youkai, static_cast<uint32_t>(newIndex));
+    Bytes e = src;
+    for (auto& [off, len] : s.youkaiOwnBytes)
+        for (uint32_t k = off; k < off + len && k < e.size(); ++k) e[k] = made[k];
+    for (auto& h : s.heldSlots)
+        if (h.offset + 4 <= e.size()) wr32(e, h.offset, 0);
+    if (!writeEntry(b, s.youkai, static_cast<uint32_t>(newIndex), e)) { err = "書き込めませんでした。"; return false; }
+    return true;
+}
+
 bool setHeld(SaveBody& b, const GameSpecs& s, uint32_t youkaiIndex, uint32_t offset, uint32_t key, std::string& err) {
     const HeldSlot* slot = findHeldSlot(s, offset);
     const EntrySpec& ys = s.youkai;
@@ -442,6 +458,7 @@ void setupYw2Specs(const SaveBody& body, const GameData& d, GameSpecs& s) {
     s.listHeld = {false, true, false, true};
     // 持ち物の場所: 妖怪の +0x20。そうび (一覧 1) は +0x0C が持たせている数、魂 (一覧 3) は +0x0B が印
     s.heldSlots = {{Y_HELD, {{1, 0x0C, false, 0x08}, {3, 0x0B, true, 0x08}}}};
+    s.youkaiOwnBytes = {{0, 4}, {Y_GOT, 2}};          // 番号1・番号2、入手番号
     // 持ち物: 妖怪の +0x20 と +0x24 に、持たせた そうび・魂 のキー (番号1 | 番号2 << 16) が入る。
     // そうびの +0x0C は持たせている数、魂の +0x0B は持たせているかどうか (実セーブで確認)
     s.clearHeldItems = [](SaveBody& b) {

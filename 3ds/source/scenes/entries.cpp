@@ -428,11 +428,36 @@ public:
         push(makeEntryEditor(spec_, {static_cast<uint32_t>(index)}, isYoukai_));
     }
 
+    // 選んでいる妖怪を複製する (中身はそのまま。番号・入手番号は新しくし、持ち物は外す)
+    void duplicateCurrent() {
+        App& a = the();
+        if (!lv_.count) return;
+        const yw::ListRow& cur = rows_[view_[lv_.cursor]];
+        if (cur.empty) { message("複製できません", "空きの枠は複製できません。", [this] { drawTop(); }); return; }
+        if (!confirm("妖怪を複製", cur.name + " を複製します。\n"
+                     "レベル・IV・技などはそのまま写し、番号と入手番号は新しくします。持ち物は写しません。\n\n複製しますか?",
+                     [this] { drawTop(); }))
+            return;
+        int index = -1;
+        std::string err;
+        if (!yw::duplicateYoukai(a.save.body, a.specs, static_cast<uint32_t>(cur.saveIndex), index, err)) {
+            message("複製できません", err.empty() ? "空きの枠がありません。" : err, [this] { drawTop(); });
+            return;
+        }
+        a.dirty = true;
+        toast("複製しました");
+        reload();
+        push(makeEntryEditor(spec_, {static_cast<uint32_t>(index)}, isYoukai_));
+    }
+
     void toolsMenu() {
         App& a = the();
         std::vector<yw::ListTool> tools;
-        if (isYoukai_) tools = a.specs.youkaiTools;
-        else {
+        if (isYoukai_) {
+            // 複製は選んでいる妖怪を使うので、ほかのツールと分けて扱う (run が空 = 複製)
+            if (lv_.count && !rows_[view_[lv_.cursor]].empty) tools.push_back({"選んでいる妖怪を複製", "", nullptr});
+            for (auto& t : a.specs.youkaiTools) tools.push_back(t);
+        } else {
             uint16_t base = 0;
             size_t li = a.specs.lists.size();
             for (size_t k = 0; k < a.specs.lists.size(); ++k)
@@ -452,6 +477,7 @@ public:
         for (auto& t : tools) names.push_back(t.label);
         int c = choose("ツール", names, 0, [this] { drawTop(); });
         if (c < 0) return;
+        if (!tools[c].run) { duplicateCurrent(); return; }
         if (!confirm(tools[c].label, tools[c].description + "\n実行しますか?", [this] { drawTop(); }, true)) return;
         message(tools[c].label, tools[c].run(a.save.body), [this] { drawTop(); });
         a.dirty = true;

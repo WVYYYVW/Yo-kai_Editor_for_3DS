@@ -349,6 +349,7 @@ void setupYw3Specs(const SaveBody& body, const GameData& d, GameSpecs& s) {
         newIndex = idx;
         return true;
     };
+    s.youkaiOwnBytes = {{0, 4}};                      // 番号1・番号2 (番号2 が入手の順)
     s.onClearYoukai = [self](SaveBody& b, uint32_t index) {
         Bytes e = readEntry(b, self->youkai, index);
         if (!idIsZero(e)) orderRemove(b, rd16(e, 0) | static_cast<uint32_t>(rd16(e, 2)) << 16);

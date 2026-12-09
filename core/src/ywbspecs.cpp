@@ -195,6 +195,7 @@ void setupYwbSpecs(const SaveBody& body, const GameData& d, GameSpecs& s) {
     s.listHeld = {false, true, false, true};
     // 持ち物の場所: そうび (+0x20、一覧 1 の +9 が持たせている数) と 魂 (+0x24、一覧 3 の +0x0B が印)
     s.heldSlots = {{Y_EQUIP, {{1, 0x09, false, 0x08, &d.equipment}}}, {Y_SOUL, {{3, 0x0B, true, 0x08}}}};
+    s.youkaiOwnBytes = {{0, 4}, {Y_UNK1, 2}};         // 番号1・番号2、入手番号
 
     // 妖怪の持ち物を外す: 妖怪の +0x20 (そうび) / +0x24 (魂) はそれぞれの枠の 番号1 | 番号2 << 16。
     // そうびの枠の +9 (持たせている数) を 1 減らし、魂の枠の +0x0B (持たせている印) を 0 にする

@@ -154,6 +154,60 @@ int main(int argc, char** argv) {
         // ---- selftest ----
         if (argc < 6) return 2;
         int ng = 0;
+        // 妖怪の複製 (写しの上で試す): 持ち物のある妖怪があればそれを、無ければ最初の妖怪を複製する
+        {
+            yw::SaveBody c;
+            c.parse(b.raw());
+            c.game = b.game;
+            int src = -1;
+            for (uint32_t i = 0; i < sp.youkai.count && src < 0; ++i) {
+                Bytes e = yw::readEntry(c, sp.youkai, i);
+                if (yw::entryIsEmpty(sp.youkai, e)) continue;
+                for (auto& h : sp.heldSlots)
+                    if (e[h.offset] | e[h.offset + 1] | e[h.offset + 2] | e[h.offset + 3]) src = static_cast<int>(i);
+            }
+            for (uint32_t i = 0; i < sp.youkai.count && src < 0; ++i)
+                if (!yw::entryIsEmpty(sp.youkai, yw::readEntry(c, sp.youkai, i))) src = static_cast<int>(i);
+            Bytes srcBefore = yw::readEntry(c, sp.youkai, src);
+            int usedBefore = used(c, sp.youkai), ni = -1;
+            std::string derr;
+            bool ok = yw::duplicateYoukai(c, sp, static_cast<uint32_t>(src), ni, derr);
+            ng += check(ok, ("妖怪を複製する " + derr).c_str());
+            if (ok) {
+                Bytes made = yw::readEntry(c, sp.youkai, ni);
+                std::vector<bool> own(made.size(), false);
+                for (auto& [off, len] : sp.youkaiOwnBytes)
+                    for (uint32_t k = off; k < off + len; ++k) own[k] = true;
+                for (auto& h : sp.heldSlots)
+                    for (uint32_t k = h.offset; k < h.offset + 4; ++k) own[k] = true;
+                bool same = true, heldOff = true;
+                for (size_t k = 0; k < made.size(); ++k)
+                    if (!own[k] && made[k] != srcBefore[k]) same = false;
+                for (auto& h : sp.heldSlots)
+                    if (made[h.offset] | made[h.offset + 1] | made[h.offset + 2] | made[h.offset + 3]) heldOff = false;
+                // 番号 (番号1 | 番号2) と、写さない部分 (入手番号など) が、ほかのどの妖怪とも重ならない
+                bool uniqueKey = true, newest = true;
+                for (uint32_t i = 0; i < sp.youkai.count; ++i) {
+                    if (static_cast<int>(i) == ni) continue;
+                    Bytes o = yw::readEntry(c, sp.youkai, i);
+                    if (yw::entryIsEmpty(sp.youkai, o)) continue;
+                    if (std::equal(o.begin(), o.begin() + 4, made.begin())) uniqueKey = false;
+                    for (auto& [off, len] : sp.youkaiOwnBytes) {
+                        if (off == 0) continue;
+                        uint32_t a = 0, m = 0;
+                        for (uint32_t k = 0; k < len; ++k) { a |= o[off + k] << (8 * k); m |= made[off + k] << (8 * k); }
+                        if (a >= m) newest = false;
+                    }
+                }
+                std::printf("     複製: 枠 %d → 枠 %d\n", src, ni);
+                ng += check(used(c, sp.youkai) == usedBefore + 1, "複製で妖怪が 1 体増える");
+                ng += check(same, "複製は 番号・入手番号・持ち物 のほかは元と同じ");
+                ng += check(heldOff, "複製は持ち物を持っていない");
+                ng += check(uniqueKey, "複製の番号はほかと重ならない");
+                ng += check(newest, "複製の入手番号がいちばん新しい");
+                ng += check(yw::readEntry(c, sp.youkai, src) == srcBefore, "複製の元は変わらない");
+            }
+        }
         auto setPlayer = [&](yw::EntrySpec& s, const std::string& key, long long v) {
             Bytes e = yw::readEntry(b, s, 0);
             yw::writeField(e, *field(s, key), v);
