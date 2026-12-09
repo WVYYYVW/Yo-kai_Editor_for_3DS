@@ -192,47 +192,10 @@ void setupYwbSpecs(const SaveBody& body, const GameData& d, GameSpecs& s) {
     s.lists = {items, equip, important, soul};
     s.listBase = {0x0000, 0x1000, 0x2000, 0x3000};
     s.listGroup = {"", "", "", ""};
-    s.listHeld = {false, true, false, true};
     // 持ち物の場所: そうび (+0x20、一覧 1 の +9 が持たせている数) と 魂 (+0x24、一覧 3 の +0x0B が印)
     s.heldSlots = {{Y_EQUIP, {{1, 0x09, false, 0x08, &d.equipment}}}, {Y_SOUL, {{3, 0x0B, true, 0x08}}}};
     s.youkaiOwnBytes = {{0, 4}, {Y_UNK1, 2}};         // 番号1・番号2、入手番号
-
-    // 妖怪の持ち物を外す: 妖怪の +0x20 (そうび) / +0x24 (魂) はそれぞれの枠の 番号1 | 番号2 << 16。
-    // そうびの枠の +9 (持たせている数) を 1 減らし、魂の枠の +0x0B (持たせている印) を 0 にする
-    s.clearHeldItems = [](SaveBody& b) {
-        int n = 0;
-        std::map<uint32_t, uint32_t> equipAt, soulAt;          // キー → 枠の位置
-        if (const Section* e = b.find(SEC_EQUIP))
-            for (uint32_t o = 0; o + 0x0C <= e->size; o += 0x0C)
-                if (b.read(SEC_EQUIP, o + 4, 4)) equipAt[static_cast<uint32_t>(b.read(SEC_EQUIP, o, 4))] = o;
-        if (const Section* so = b.find(SEC_SOUL))
-            for (uint32_t o = 0; o + 0x0C <= so->size; o += 0x0C)
-                if (b.read(SEC_SOUL, o + 4, 4)) soulAt[static_cast<uint32_t>(b.read(SEC_SOUL, o, 4))] = o;
-        const Section* y = b.find(SEC_YOUKAI);
-        if (!y) return 0;
-        for (uint32_t i = 0; i < y->size / Y_SIZE; ++i) {
-            uint32_t o = i * Y_SIZE;
-            if (!b.read(SEC_YOUKAI, o + 4, 4)) continue;
-            uint32_t ek = static_cast<uint32_t>(b.read(SEC_YOUKAI, o + Y_EQUIP, 4));
-            uint32_t sk = static_cast<uint32_t>(b.read(SEC_YOUKAI, o + Y_SOUL, 4));
-            if (!ek && !sk) continue;
-            ++n;
-            if (ek) {
-                auto it = equipAt.find(ek);
-                if (it != equipAt.end()) {
-                    uint32_t c = static_cast<uint32_t>(b.read(SEC_EQUIP, it->second + 9, 1));
-                    b.write(SEC_EQUIP, it->second + 9, 1, c ? c - 1 : 0);
-                }
-            }
-            if (sk) {
-                auto it = soulAt.find(sk);
-                if (it != soulAt.end()) b.write(SEC_SOUL, it->second + 0x0B, 1, 0);
-            }
-            b.write(SEC_YOUKAI, o + Y_EQUIP, 4, 0);
-            b.write(SEC_YOUKAI, o + Y_SOUL, 4, 0);
-        }
-        return n;
-    };
+    s.youkaiRefOffsets = {Y_EQUIP, Y_SOUL};
 
     // ---- プレイヤー (Getto の「情報2」「情報1」「オーラ」) ----
     EntrySpec info;

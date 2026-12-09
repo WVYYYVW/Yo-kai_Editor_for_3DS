@@ -154,6 +154,61 @@ int main(int argc, char** argv) {
         // ---- selftest ----
         if (argc < 6) return 2;
         int ng = 0;
+        // 持ち物を付けたまま、そうび・魂の一覧に加える (写しの上で試す)。
+        // 新しい枠の番号1 は、同じ一覧の枠とも妖怪の参照とも重ならず、番号2 はいちばん大きい。
+        // 妖怪の参照は、加える前と同じ枠を、番号1 だけで探しても 1 つに決まる
+        for (auto& slot : sp.heldSlots)
+            for (auto& src : slot.sources) {
+                yw::SaveBody c;
+                c.parse(b.raw());
+                c.game = b.game;
+                const yw::EntrySpec& L = sp.lists[src.list];
+                int at = yw::firstEmpty(c, L);
+                if (at < 0) { std::printf("     %s: 空きがない\n", L.name.c_str()); continue; }
+                auto refs = [&](const yw::SaveBody& body) {
+                    std::vector<uint32_t> r;
+                    for (uint32_t i = 0; i < sp.youkai.count; ++i) {
+                        Bytes y = yw::readEntry(body, sp.youkai, i);
+                        if (yw::entryIsEmpty(sp.youkai, y)) continue;
+                        for (uint32_t off : sp.youkaiRefOffsets) {
+                            uint32_t k = y[off] | y[off + 1] << 8 | y[off + 2] << 16 | static_cast<uint32_t>(y[off + 3]) << 24;
+                            if (k) r.push_back(k);
+                        }
+                    }
+                    return r;
+                };
+                // 番号1 だけで探した枠 (見つからない / 2 つ以上なら -1)
+                auto byN1 = [&](const yw::SaveBody& body, uint32_t n1) {
+                    int hit = -1, n = 0;
+                    for (uint32_t i = 0; i < L.count; ++i) {
+                        Bytes e = yw::readEntry(body, L, i);
+                        if (!yw::entryIsEmpty(L, e) && (e[0] | e[1] << 8) == static_cast<int>(n1)) { hit = static_cast<int>(i); ++n; }
+                    }
+                    return n == 1 ? hit : -1;
+                };
+                std::vector<uint32_t> before = refs(c);
+                std::vector<int> whereBefore;
+                for (uint32_t k : before) whereBefore.push_back(byN1(c, k & 0xFFFF));
+                Bytes e(L.size, 0);
+                yw::assignNewKey(c, sp, L, static_cast<uint32_t>(at), e);
+                yw::writeField(e, *field(L, "id"), 1);
+                yw::writeEntry(c, L, at, e);
+                uint32_t n1 = e[0] | e[1] << 8, n2 = e[2] | e[3] << 8;
+                bool n1Unique = byN1(c, n1) == at, n2Newest = true, refsSame = true;
+                for (uint32_t i = 0; i < L.count; ++i) {
+                    Bytes o = yw::readEntry(c, L, i);
+                    if (static_cast<int>(i) != at && !yw::entryIsEmpty(L, o) && (o[2] | o[3] << 8) >= static_cast<int>(n2)) n2Newest = false;
+                }
+                for (size_t r = 0; r < before.size(); ++r) {
+                    if ((before[r] & 0xFFFF) == n1) n1Unique = false;
+                    if (byN1(c, before[r] & 0xFFFF) != whereBefore[r]) refsSame = false;
+                }
+                std::printf("     %s に加える: 枠 %d、番号1 0x%04X、番号2 %u (妖怪の参照 %zu 個)\n", L.name.c_str(), at, n1, n2,
+                            before.size());
+                ng += check(n1Unique, "加えた枠の番号1 は、ほかの枠とも妖怪の持ち物とも重ならない");
+                ng += check(n2Newest, "加えた枠の番号2 がいちばん大きい");
+                ng += check(refsSame, "妖怪の持ち物は、加える前と同じ枠を指したまま");
+            }
         // 妖怪の複製 (写しの上で試す): 持ち物のある妖怪があればそれを、無ければ最初の妖怪を複製する
         {
             yw::SaveBody c;

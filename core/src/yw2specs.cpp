@@ -23,6 +23,8 @@ constexpr uint32_t Y_GOT = 0x52, GOT_LAST = 0x12;
 constexpr uint32_t Y_TECH = 0x28, TECH_COUNT = 3, TECH_MAX = 10;
 // 持ち物 (そうびか魂の枠のキー)。+0x24 にも魂のキーが入っている妖怪がいるが、意味は未確認
 constexpr uint32_t Y_HELD = 0x20;
+// 元祖・本家の区分と見られる 1 バイト (推定。ゲームで仲間にした妖怪はほぼ 1)
+constexpr uint32_t Y_ORIGIN = 0x39;
 const char* const kTechName[TECH_COUNT] = {"こうげき", "ようじゅつ", "ひっさつわざ"};
 const char* const kTechKey[TECH_COUNT] = {"atkLv", "inspLv", "soulLv"};
 
@@ -204,10 +206,53 @@ bool duplicateYoukai(SaveBody& b, const GameSpecs& s, uint32_t srcIndex, int& ne
     Bytes e = src;
     for (auto& [off, len] : s.youkaiOwnBytes)
         for (uint32_t k = off; k < off + len && k < e.size(); ++k) e[k] = made[k];
-    for (auto& h : s.heldSlots)
-        if (h.offset + 4 <= e.size()) wr32(e, h.offset, 0);
+    for (uint32_t off : s.youkaiRefOffsets)
+        if (off + 4 <= e.size()) wr32(e, off, 0);
     if (!writeEntry(b, s.youkai, static_cast<uint32_t>(newIndex), e)) { err = "書き込めませんでした。"; return false; }
     return true;
+}
+
+void assignNewKey(const SaveBody& b, const GameSpecs& s, const EntrySpec& list, uint32_t index, Bytes& e) {
+    const FieldDef *n1 = nullptr, *n2 = nullptr;
+    for (auto& f : list.fields) {
+        if (f.key == "num1") n1 = &f;
+        else if (f.key == "num2") n2 = &f;
+    }
+    if (!n1 && !n2) return;
+    long long base = n1 ? n1->min : 0;
+    std::set<long long> usedN1;
+    long long maxN1 = base - 1, maxN2 = 0;
+    for (uint32_t i = 0; i < list.count; ++i) {
+        Bytes o = readEntry(b, list, i);
+        if (entryIsEmpty(list, o)) continue;
+        if (n1) {
+            long long v = readField(o, *n1);
+            usedN1.insert(v);
+            maxN1 = std::max(maxN1, v);
+        }
+        if (n2) maxN2 = std::max(maxN2, readField(o, *n2));
+    }
+    // 妖怪の参照のうち、この一覧の番号1 の範囲 (基準値から 0x1000) にあるもの
+    if (n1)
+        for (uint32_t i = 0; i < s.youkai.count; ++i) {
+            Bytes y = readEntry(b, s.youkai, i);
+            if (entryIsEmpty(s.youkai, y)) continue;
+            for (uint32_t off : s.youkaiRefOffsets) {
+                if (off + 4 > y.size()) continue;
+                uint32_t k = rd32(y, off);
+                long long v = k & 0xFFFF;
+                if (!k || v < base || v >= base + 0x1000) continue;
+                usedN1.insert(v);
+                maxN1 = std::max(maxN1, v);
+                maxN2 = std::max(maxN2, static_cast<long long>(k >> 16));
+            }
+        }
+    if (n1) {
+        long long v = base + index;
+        if (usedN1.count(v)) v = maxN1 + 1;
+        writeField(e, *n1, std::min(v, n1->max));
+    }
+    if (n2) writeField(e, *n2, std::min(maxN2 + 1, n2->max));
 }
 
 bool setHeld(SaveBody& b, const GameSpecs& s, uint32_t youkaiIndex, uint32_t offset, uint32_t key, std::string& err) {
@@ -390,6 +435,16 @@ void setupYw2Specs(const SaveBody& body, const GameData& d, GameSpecs& s) {
         for (auto& e : d.ai.entries()) f.choices.push_back({static_cast<long long>(e.id), e.name});
         y.fields.push_back(f);
     }
+    {
+        // 元祖・本家の区分 (推定)。実セーブ 24 個 (すべて真打) で、ゲームで仲間にした妖怪はほぼ 1、
+        // 黒鬼・豪怪・厄怪は 2、エディタで加えた妖怪は 0。どの値がゲームのどの表示かは、実機で確かめていない
+        FieldDef f = num("origin", "元祖・本家の区分", Y_ORIGIN, 1, 0, 255,
+                         "元祖・本家の区分と見られる値 (推定)。ゲームで仲間にした妖怪はほとんど 1、黒鬼・豪怪・厄怪は 2 です。"
+                         "ゲームの表示とどう対応するかは、まだ実機で確かめていません");
+        f.kind = FieldKind::Choice;
+        f.choices = {{0, "0: なし"}, {1, "1: 元祖? (ふつうの妖怪)"}, {2, "2: 本家? (黒鬼など)"}, {3, "3: (未確認)"}};
+        y.fields.push_back(f);
+    }
     const char* stat[] = {"HP", "ちから", "ようりょく", "まもり", "すばやさ"};
     for (int i = 0; i < 5; ++i) {
         std::string label = std::string("IV ") + stat[i];
@@ -455,29 +510,10 @@ void setupYw2Specs(const SaveBody& body, const GameData& d, GameSpecs& s) {
                          int n = addAllMissing(b, self->lists[0], data->creature, 0x0000);
                          return std::to_string(n) + " 種類のいきものを加えました。";
                      }}}};
-    s.listHeld = {false, true, false, true};
     // 持ち物の場所: 妖怪の +0x20。そうび (一覧 1) は +0x0C が持たせている数、魂 (一覧 3) は +0x0B が印
     s.heldSlots = {{Y_HELD, {{1, 0x0C, false, 0x08}, {3, 0x0B, true, 0x08}}}};
     s.youkaiOwnBytes = {{0, 4}, {Y_GOT, 2}};          // 番号1・番号2、入手番号
-    // 持ち物: 妖怪の +0x20 と +0x24 に、持たせた そうび・魂 のキー (番号1 | 番号2 << 16) が入る。
-    // そうびの +0x0C は持たせている数、魂の +0x0B は持たせているかどうか (実セーブで確認)
-    s.clearHeldItems = [](SaveBody& b) {
-        int n = 0;
-        const Section* y = b.find(SEC_YOUKAI);
-        if (!y) return 0;
-        for (uint32_t i = 0; i < y->size / 0x5C; ++i) {
-            uint32_t o = i * 0x5C;
-            if (!b.read(SEC_YOUKAI, o + 4, 4)) continue;
-            if (b.read(SEC_YOUKAI, o + 0x20, 4) || b.read(SEC_YOUKAI, o + 0x24, 4)) ++n;
-            b.write(SEC_YOUKAI, o + 0x20, 4, 0);
-            b.write(SEC_YOUKAI, o + 0x24, 4, 0);
-        }
-        if (const Section* e = b.find(SEC_EQUIP))
-            for (uint32_t o = 0; o + 0x10 <= e->size; o += 0x10) b.write(SEC_EQUIP, o + 0x0C, 1, 0);
-        if (const Section* so = b.find(SEC_SOUL))
-            for (uint32_t o = 0; o + 0x0C <= so->size; o += 0x0C) b.write(SEC_SOUL, o + 0x0B, 1, 0);
-        return n;
-    };
+    s.youkaiRefOffsets = {Y_HELD, 0x24};               // 持ち物と、魂・そうびのキーが入ることのある +0x24
 
     // ---- プレイヤー (お金・ガシャ) ----
     EntrySpec money;
@@ -524,6 +560,7 @@ void setupYw2Specs(const SaveBody& body, const GameData& d, GameSpecs& s) {
         Bytes e(ys.size, 0);
         wr32(e, 4, id);
         e[0x4F] = 1;                                         // レベル 1
+        e[Y_ORIGIN] = 1;                                     // 元祖・本家の区分: ゲームで仲間にした妖怪と同じ 1
         // IV: 40 点を均等に (HP は 2 倍で入る) → HP 16, 他 8
         e[0x40] = 16; e[0x41] = e[0x42] = e[0x43] = e[0x44] = 8;
         e[0x54] = static_cast<uint8_t>(2 << 4 | 7);          // すなお・せいかく 7

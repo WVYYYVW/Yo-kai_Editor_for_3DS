@@ -72,10 +72,9 @@ struct GameSpecs {
     std::vector<std::vector<ListTool>> listTools;
     // プレイヤーの画面のツール (一日一回イベントリセット など)
     std::vector<ListTool> playerTools;
-    // 妖怪に持たせる物の一覧 (魂・そうび)。lists と同じ並びで、true の一覧に追加するときは先に持ち物を外す
-    std::vector<bool> listHeld;
-    // すべての妖怪の持ち物 (魂・そうび) を外して空にする。外した妖怪の数を返す (無いゲームでは空)
-    std::function<int(SaveBody&)> clearHeldItems;
+    // 妖怪の枠の中で、そうび・魂の枠のキー (番号1 | 番号2 << 16) が入る位置すべて (持ち物の +0x20、
+    // 妖怪ウォッチ2 では意味の分からない +0x24 も)。新しい枠の番号をこれらと重ねないため、複製で外すために使う
+    std::vector<uint32_t> youkaiRefOffsets;
     // 妖怪の持ち物の場所 (FieldKind::Held の項目の offset ごと)
     std::vector<HeldSlot> heldSlots;
     // 妖怪を複製するとき、元の妖怪から写さない部分 (位置, 長さ)。番号1・番号2・入手番号など、1 体ごとに違うべき値
@@ -99,8 +98,14 @@ int addAllMissing(SaveBody& b, const EntrySpec& s, const DataTable& t, uint16_t 
 const HeldSlot* findHeldSlot(const GameSpecs& s, uint32_t offset);
 // 持たせられる物の一覧 (持っている そうび・魂。持たせられない物も available = false で入れる)
 std::vector<HeldChoice> heldChoices(const SaveBody& b, const GameSpecs& s, uint32_t offset);
+// 一覧の index の枠に新しく加える物の 番号1・番号2 を e に書く (その項目が無い一覧では何もしない)。
+// 番号1 = 基準値 + 枠の位置。ただし、同じ一覧の枠か妖怪の参照 (youkaiRefOffsets) が使っている番号1 なら、
+// それらのいちばん大きい番号1 + 1。番号2 = 同じ一覧の枠と妖怪の参照の いちばん大きい番号2 + 1。
+// (ゲームは番号1 を「枠の位置 + 1」にすることがあり、「基準値 + 空きの位置」だけでは前の枠と重なる。
+//  重なった物を妖怪が持っていると、持ち物がどちらを指すか決まらず、ゲーム内でおかしくなっていた)
+void assignNewKey(const SaveBody& b, const GameSpecs& s, const EntrySpec& list, uint32_t index, Bytes& e);
 // 妖怪を複製する: addYoukai で同じ種類の新しい枠を作り (番号・入手番号・並びはそこで決まる)、
-// youkaiOwnBytes を除いた中身を元の枠から写す。持ち物 (heldSlots) は外す (同じ物を 2 体に持たせないため)
+// youkaiOwnBytes を除いた中身を元の枠から写す。持ち物 (youkaiRefOffsets) は外す (同じ物を 2 体に持たせないため)
 bool duplicateYoukai(SaveBody& b, const GameSpecs& s, uint32_t srcIndex, int& newIndex, std::string& err);
 // キーから名前 (見つからなければ「番号 n1-n2」)
 std::string heldName(const SaveBody& b, const GameSpecs& s, uint32_t offset, uint32_t key);

@@ -367,26 +367,10 @@ public:
         App& a = the();
         const yw::FieldDef* idf = findField(*spec_, "id");
         if (!idf || !idf->table) return;
-        // 魂・そうび: 妖怪に持たせたまま追加すると、持ち物が表示されないのに存在するなど
-        // ゲーム内でおかしくなるため、注意を出してから すべての妖怪の持ち物を外す
-        bool held = false;
-        if (!isYoukai_ && a.specs.clearHeldItems && !a.specs.lists.empty()) {
-            ptrdiff_t li = spec_ - a.specs.lists.data();
-            held = li >= 0 && li < static_cast<ptrdiff_t>(a.specs.listHeld.size()) && a.specs.listHeld[li];
-        }
-        if (held && !confirm("魂・そうびの追加",
-                             "妖怪に魂やそうびを持たせたまま追加すると、持ち物が表示されないのに存在する状態になるなど、"
-                             "ゲーム内でおかしくなることがあります。\n\n"
-                             "そのため追加の前に、すべての妖怪の持ち物 (魂・そうび) を外して空にします。"
-                             "外した物は一覧に残ります。\n\n続けますか?", [this] { drawTop(); })) {
-            return;
-        }
         uint32_t id = filterId_;
         if (!id && !pickFromTable("追加する種類を選ぶ", *idf->table, id, false)) return;
         int index = -1;
         std::string err;
-        int unequipped = held ? a.specs.clearHeldItems(a.save.body) : 0;
-        if (held) a.dirty = true;
         if (isYoukai_) {
             if (!a.specs.addYoukai || !a.specs.addYoukai(a.save.body, id, index, err)) {
                 message("追加できません", err.empty() ? "空きの枠がありません。" : err);
@@ -396,34 +380,13 @@ public:
             index = yw::firstEmpty(a.save.body, *spec_);
             if (index < 0) { message("追加できません", "空きの枠がありません。"); return; }
             yw::Bytes e(spec_->size, 0);
-            // 番号1 = 基準値 + 枠の位置、番号2 = いちばん大きい番号2 + 1 (一覧の最後に並ぶ)
-            // 番号1 がほかの枠と重なると、妖怪の持ち物などの参照が混ざるので、重なるときは いちばん大きい番号1 + 1
-            long long maxNum1 = -1, maxNum2 = 0;
-            std::vector<long long> usedN1;
-            const yw::FieldDef* n1 = findField(*spec_, "num1");
-            const yw::FieldDef* n2 = findField(*spec_, "num2");
-            for (uint32_t i = 0; i < spec_->count; ++i) {
-                yw::Bytes o = yw::readEntry(a.save.body, *spec_, i);
-                if (yw::entryIsEmpty(*spec_, o)) continue;
-                if (n2) maxNum2 = std::max(maxNum2, yw::readField(o, *n2));
-                if (n1) {
-                    long long v = yw::readField(o, *n1);
-                    usedN1.push_back(v);
-                    maxNum1 = std::max(maxNum1, v);
-                }
-            }
-            if (n1) {
-                long long v = n1->min + index;
-                if (std::find(usedN1.begin(), usedN1.end(), v) != usedN1.end()) v = maxNum1 + 1;
-                yw::writeField(e, *n1, std::min(v, n1->max));
-            }
-            if (n2) yw::writeField(e, *n2, maxNum2 + 1);
+            // 番号1・番号2 は、ほかの枠とも妖怪の持ち物とも重ならない値にする (持ち物を付けたままでも加えられる)
+            yw::assignNewKey(a.save.body, a.specs, *spec_, static_cast<uint32_t>(index), e);
             yw::writeField(e, *idf, id);
             if (const yw::FieldDef* c = findField(*spec_, "count")) yw::writeField(e, *c, 1);
             yw::writeEntry(a.save.body, *spec_, index, e);
         }
         a.dirty = true;
-        if (held) message("持ち物を外しました", std::to_string(unequipped) + " 体の妖怪の持ち物 (魂・そうび) を外しました。");
         reload();
         push(makeEntryEditor(spec_, {static_cast<uint32_t>(index)}, isYoukai_));
     }
