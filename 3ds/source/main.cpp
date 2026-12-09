@@ -18,6 +18,7 @@ int main() {
         ui::message("エラー", "SD カードを開けません。");
     } else {
         app::push(app::makeTitleSelect());
+        if (!app::guideSeen()) app::push(app::makeGuide());   // 初めて起動したときは、使い方を先に出す
         app::run();
     }
     a.store.exit();

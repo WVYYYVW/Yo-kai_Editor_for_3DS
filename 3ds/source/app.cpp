@@ -6,6 +6,7 @@
 #include <dirent.h>
 #include <fstream>
 #include <sstream>
+#include <sys/stat.h>
 
 #include "ui/widgets.hpp"
 #include "ywcore/cheatcode.hpp"
@@ -268,6 +269,138 @@ bool pickFromTable(const std::string& title, const yw::DataTable& table, uint32_
     return false;
 }
 
+// ---- 使い方 (初めて起動したときに出す。タイトル画面・メニューの「使い方」からも開ける) ----------------
+
+namespace {
+const char* const kGuideFlag = "sdmc:/3ds/YokaiEditor/config/seen_intro";
+
+struct GuidePage { const char* title; const char* body; };
+const GuidePage kGuidePages[] = {
+    {"ようこそ",
+     "妖怪ウォッチのセーブを、3DS の上で直接編集するアプリです。\n"
+     "妖怪ウォッチ2 (元祖・本家・真打) と 妖怪ウォッチ3 に対応しています。\n\n"
+     "はじめに、使い方を簡単に説明します。\n"
+     "あとから タイトル画面 や メニューの「使い方」で、いつでも見られます。"},
+    {"ゲームとセーブデータを選ぶ",
+     "まずタイトル画面で、編集するゲームを選びます。\n"
+     "次に、セーブデータ (1〜3) を選ぶと、メニューが出ます。\n\n"
+     "ゲームが見つからないときは、一度ゲームを起動してセーブしてから、Y で探し直してください。"},
+    {"一覧の動かし方",
+     "一覧は上画面に、選んでいるものの中身は下画面の枠に出ます。\n"
+     "・十字キー、または下画面の枠を上下になぞると動きます\n"
+     "・▲▼ や L/R で、1 ページずつ動きます\n"
+     "・枠をタップ、または A で開きます\n"
+     "・Y で並べ替え・絞り込み、X で追加します"},
+    {"値を変える",
+     "編集画面では、上画面で項目を選び、下画面で値を変えます。\n"
+     "・−10 / −1 / +1 / +10 のボタン (十字キーの ←→ でも変えられます)\n"
+     "・枠のタップや A で、数字の入力や種類の選択\n"
+     "・「適用」(START) で、その妖怪やどうぐに変更を書き込みます"},
+    {"ゲームに保存する",
+     "「適用」しただけでは、まだゲームには反映されません。\n"
+     "メニューの「保存する」(START) で、ゲームのセーブに書き込みます。\n\n"
+     "書き込む前に、今のセーブを SD カードへ自動でバックアップします (3ds/YokaiEditor/backups/)。"
+     "メニューの「バックアップ」から、いつでもその時点に戻せます。"},
+    {"気をつけること",
+     "・魂・そうびを追加するときは、すべての妖怪の持ち物を外します (持たせたままだと、ゲーム内でおかしくなることがあるため)\n"
+     "・IV は「HP÷2 + ちから + ようりょく + まもり + すばやさ = 40」が正しい形です。合わないと改造と判定されることがあります\n"
+     "・分からない値は、変えないのがおすすめです"},
+};
+constexpr int kGuideCount = static_cast<int>(sizeof kGuidePages / sizeof kGuidePages[0]);
+
+void markGuideSeen() {
+    mkdir("sdmc:/3ds", 0777);
+    mkdir("sdmc:/3ds/YokaiEditor", 0777);
+    mkdir("sdmc:/3ds/YokaiEditor/config", 0777);
+    if (FILE* f = std::fopen(kGuideFlag, "w")) {
+        std::fputs("1\n", f);
+        std::fclose(f);
+    }
+}
+}  // namespace
+
+bool guideSeen() {
+    FILE* f = std::fopen(kGuideFlag, "r");
+    if (!f) return false;
+    std::fclose(f);
+    return true;
+}
+
+class Guide : public Scene {
+public:
+    Button backButton() const { return {8, 96, 148, 56, "戻る", page_ > 0}; }
+    Button nextButton() const { return {164, 96, 148, 56, page_ + 1 < kGuideCount ? "次へ" : "はじめる"}; }
+    Button closeButton() const { return {8, 176, 304, 44, "閉じる"}; }
+
+    void go(int dir) {
+        int p = std::clamp(page_ + dir, 0, kGuideCount - 1);
+        if (p == page_) return;
+        page_ = p;
+        slideDir_ = dir;
+        slideT_ = 0;
+    }
+    void close() {
+        markGuideSeen();
+        done = true;
+    }
+
+    void update() override {
+        Input& in = input();
+        u32 d = in.down;
+        bool last = page_ + 1 >= kGuideCount;
+        if ((d & (KEY_B | KEY_START)) || closeButton().hit()) { close(); return; }
+        if ((d & (KEY_LEFT | KEY_L)) || backButton().hit()) { go(-1); return; }
+        if ((d & (KEY_RIGHT | KEY_R | KEY_A)) || nextButton().hit()) {
+            if (last) close();
+            else go(1);
+        }
+    }
+
+    void drawTop() override {
+        Gfx& g = gfx();
+        g.background(true);
+        g.headerBar("使い方", std::to_string(page_ + 1) + " / " + std::to_string(kGuideCount));
+        // ページが変わると、横からすべり込む
+        float k = easeOut(slideT_ / 10.0f);
+        if (slideT_ < 99) ++slideT_;
+        g.setView(slideDir_ * 40.0f * (1 - k), 0);
+        const GuidePage& p = kGuidePages[page_];
+        g.panel(8, 36, 384, 180);
+        g.text(p.title, 200, 42, 0.72f, color::header, Center, 360);
+        g.rect(20, 70, 360, 2, color::gold);
+        // 入りきらなければ文字を小さくする (7 行 → 8 行 → 9 行)
+        float size = 0.48f, step = 19;
+        auto lines = wrap(p.body, 360, size);
+        if (lines.size() > 7) { size = 0.44f; step = 17; lines = wrap(p.body, 360, size); }
+        if (lines.size() > 8) { size = 0.4f; step = 15; lines = wrap(p.body, 360, size); }
+        for (size_t i = 0; i < lines.size() && i < 9; ++i) g.text(lines[i], 20, 78 + i * step, size, color::ink, Left, 360);
+        g.resetView();
+        g.footerHint("A/→:次へ ←:戻る B:閉じる", true);
+    }
+
+    void drawBottom() override {
+        Gfx& g = gfx();
+        g.background(false);
+        g.headerBar("使い方", "", false);
+        // ページの点: 今のページは大きく、ゆっくり光る
+        float gap = 22, x0 = 160 - gap * (kGuideCount - 1) / 2;
+        float p = 0.5f + 0.5f * std::sin(g.frameCount() * 0.12f);
+        for (int i = 0; i < kGuideCount; ++i) {
+            if (i == page_) g.circle(x0 + i * gap, 62, 7 + p, color::header);
+            else g.circle(x0 + i * gap, 62, 4, i < page_ ? color::gold : color::inkSoft);
+        }
+        backButton().draw();
+        nextButton().draw(true, color::gold);
+        closeButton().draw();
+    }
+
+private:
+    int page_ = 0;
+    int slideDir_ = 1, slideT_ = 99;
+};
+
+std::unique_ptr<Scene> makeGuide() { return std::make_unique<Guide>(); }
+
 // ---- タイトル選択 ----------------------------------------------------------------------
 
 class TitleSelect : public Scene {
@@ -294,6 +427,7 @@ public:
         u32 d = input().down;
         if (d & KEY_START) { the().quit = true; return; }
         if (d & KEY_Y) rescan();
+        if ((d & KEY_X) || guideButton().hit()) { push(makeGuide()); return; }
         if (((d & KEY_A) || picked) && lv.count) {
             the().title = the().titles[lv.cursor];
             push(makeSlotSelect());
@@ -321,7 +455,7 @@ public:
         } else {
             g.text("編集するゲームが見つかりません", 200, 166, 0.55f, color::ink, Center, 350);
         }
-        g.footerHint("A:決定 Y:探し直す START:終了", true);
+        g.footerHint("A:決定 X:使い方 Y:探し直す START:終了", true);
     }
     void drawBottom() override {
         Gfx& g = gfx();
@@ -336,8 +470,9 @@ public:
                 g.text(l, 160, 66 + i * 22, 0.48f, color::ink, Center, 280);
         }
         lv.draw();
-        g.footerHint("2回タップでも決定できます", false);
+        guideButton().draw();
     }
+    Button guideButton() const { return {8, 210, 304, 26, "使い方 (X)"}; }
 private:
     ListView lv;
 };
@@ -436,6 +571,7 @@ public:
         items.push_back({"プレイヤー", [] { push(makePlayer()); }});
         items.push_back({"コード適用", [] { push(makeCheatCode()); }});
         items.push_back({"バックアップ", [] { push(makeBackups()); }});
+        items.push_back({"使い方", [] { push(makeGuide()); }});
         items.push_back({"保存する", [this] { saveNow(); }});
     }
     void saveNow() {
@@ -517,6 +653,7 @@ private:
         if (name == "プレイヤー") return "お金・ガシャの回数など、プレイヤーの情報を変えます。";
         if (name == "コード適用") return "コード (8桁 8桁) をセーブに直接書き込みます。SD の 3ds/YokaiEditor/codes/ のコード集も使えます。";
         if (name == "バックアップ") return "SD カードに取ったバックアップの一覧です。選ぶと、その時点のセーブに戻せます。";
+        if (name == "使い方") return "このアプリの使い方 (一覧の動かし方・値の変え方・保存とバックアップ) を、もう一度見られます。";
         if (name == "保存する") return "変更をゲームのセーブに書き込みます。書き込む前に、今のセーブを SD カードへ自動でバックアップします。";
         const auto& sp = the().specs;
         for (size_t k = 0; k < sp.listGroup.size(); ++k)
