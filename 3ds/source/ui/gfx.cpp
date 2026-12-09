@@ -54,19 +54,27 @@ void Gfx::spacedText(const std::string& str, float cx, float y, float size, u32 
     }
 }
 
+bool closing();   // widgets.cpp
+
+// 閉じる合図を受けたあとは、フレームを始めない (GPU が無いので C3D_FrameBegin が戻らなくなる)。
+// off_ の間は、図形も文字も描かない (何もしない)
 void Gfx::beginFrame() {
+    off_ = closing();
+    if (off_) return;
     ++frames_;
     C2D_TextBufClear(buf_);
     C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
 }
 
 void Gfx::top() {
+    if (off_) return;
     C2D_TargetClear(top_, color::cream);
     C2D_SceneBegin(top_);
     C2D_ViewReset();
 }
 
 void Gfx::bottom() {
+    if (off_) return;
     C2D_TargetClear(bottom_, color::cream);
     C2D_SceneBegin(bottom_);
     C2D_ViewReset();
@@ -88,11 +96,16 @@ void Gfx::outline(float x, float y, float w, float h, float t, u32 c) {
     rect(x + w - t, y + t, t, h - 2 * t, c);
 }
 
-void Gfx::endFrame() { C3D_FrameEnd(0); }
+void Gfx::endFrame() {
+    if (!off_) C3D_FrameEnd(0);
+}
 
-void Gfx::rect(float x, float y, float w, float h, u32 c) { C2D_DrawRectSolid(x, y, 0.5f, w, h, c); }
+void Gfx::rect(float x, float y, float w, float h, u32 c) {
+    if (!off_) C2D_DrawRectSolid(x, y, 0.5f, w, h, c);
+}
 
 void Gfx::roundRect(float x, float y, float w, float h, float r, u32 fill, u32 border, float bw) {
+    if (off_) return;
     auto body = [&](float X, float Y, float W, float H, float R, u32 c) {
         R = std::fmin(R, std::fmin(W, H) / 2);
         C2D_DrawRectSolid(X + R, Y, 0.5f, W - 2 * R, H, c);
@@ -111,9 +124,13 @@ void Gfx::roundRect(float x, float y, float w, float h, float r, u32 fill, u32 b
     }
 }
 
-void Gfx::circle(float x, float y, float r, u32 c) { C2D_DrawCircleSolid(x, y, 0.5f, r, c); }
+void Gfx::circle(float x, float y, float r, u32 c) {
+    if (!off_) C2D_DrawCircleSolid(x, y, 0.5f, r, c);
+}
 
-void Gfx::line(float x0, float y0, float x1, float y1, float w, u32 c) { C2D_DrawLine(x0, y0, c, x1, y1, c, w, 0.5f); }
+void Gfx::line(float x0, float y0, float x1, float y1, float w, u32 c) {
+    if (!off_) C2D_DrawLine(x0, y0, c, x1, y1, c, w, 0.5f);
+}
 
 // ---- 本体のフォントに無い文字の置き換え ----
 // 本体の共有フォントに無い文字は「?」などで表示されて文字化けする。
@@ -206,7 +223,7 @@ std::string fontSafe(const std::string& s) {
 }
 
 float Gfx::textWidth(const std::string& str, float size) {
-    if (str.empty()) return 0;
+    if (str.empty() || off_) return 0;
     std::string s = fontSafe(str);
     C2D_Text t;
     C2D_TextParse(&t, buf_, s.c_str());
@@ -224,7 +241,7 @@ static void popChar(std::string& s) {
 }
 
 float Gfx::text(const std::string& str, float x, float y, float size, u32 c, Align a, float maxW) {
-    if (str.empty()) return 0;
+    if (str.empty() || off_) return 0;
     std::string s = fontSafe(str);
     C2D_Text t;
     C2D_TextParse(&t, buf_, s.c_str());

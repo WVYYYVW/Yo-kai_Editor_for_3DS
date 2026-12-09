@@ -38,8 +38,17 @@ bool Input::tapped(float x, float y, float w, float h) const {
     return touchUp && !dragged && tx >= x && tx < x + w && ty >= y && ty < y + h;
 }
 
+// HOME メニューから「閉じる」合図を受けたか。受けたあとは画面を描かない
+// (GPU は HOME メニューやほかのソフトに渡っているので、描こうとすると待ち続けて「ソフトを終了しています」で止まる)
+static bool g_closing = false;
+bool closing() { return g_closing; }
+
 bool frame() {
-    if (!aptMainLoop()) return false;
+    if (g_closing) return false;
+    if (!aptMainLoop()) {
+        g_closing = true;
+        return false;
+    }
     input().poll();
     return true;
 }
@@ -578,6 +587,12 @@ bool runWithLoading(const std::string& title, const std::function<bool()>& work,
     Gfx& g = gfx();
     u32 frameNo = 0;
     while (!job.finished) {
+        // HOME ボタンを受け付ける。閉じる合図を受けたら、もう描かずに書き込みが終わるのを待つ
+        // (書き込みの途中で終えるとセーブが壊れるため、待ってから終わる)
+        if (!frame()) {                          // HOME メニューの間はこの中で待つ。閉じる合図なら false
+            svcSleepThread(10 * 1000 * 1000);
+            continue;
+        }
         LightLock_Lock(&g_stepLock);
         std::string step = g_step;
         LightLock_Unlock(&g_stepLock);

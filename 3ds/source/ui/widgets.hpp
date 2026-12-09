@@ -123,6 +123,8 @@ std::vector<std::string> wrap(const std::string& s, float w, float size);
 
 // 1 フレーム分のメインループ (false ならアプリを終える)
 bool frame();
+// HOME メニューから閉じる合図を受けたか (受けたら、もう画面を描かずに後片付けして終わる)
+bool closing();
 
 // 時間のかかる処理 (バックアップ・復号・書き込み) を別のスレッドで動かし、終わるまでロード画面を出す。
 // 戻り値は work の戻り値。writing = true なら「電源を切らないで」と出す

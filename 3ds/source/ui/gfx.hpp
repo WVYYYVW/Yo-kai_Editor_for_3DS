@@ -99,6 +99,7 @@ private:
     C3D_RenderTarget* bottom_ = nullptr;
     C2D_TextBuf buf_ = nullptr;
     u32 frames_ = 0;
+    bool off_ = false;          // 閉じる合図のあと (フレームを始めていない)
 };
 
 // アニメーション用: 0〜1 を なめらかに (始めは速く、終わりはゆっくり)
