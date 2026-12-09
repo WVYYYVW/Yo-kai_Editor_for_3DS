@@ -65,6 +65,51 @@ int autoNumber(SaveBody& b, const EntrySpec& s, uint16_t base) {
     return k;
 }
 
+int addAllMissing(SaveBody& b, const EntrySpec& s, const DataTable& t, uint16_t base) {
+    const FieldDef *idf = nullptr, *n1 = nullptr, *n2 = nullptr, *cnt = nullptr;
+    for (auto& f : s.fields) {
+        if (f.key == "id") idf = &f;
+        else if (f.key == "num1") n1 = &f;
+        else if (f.key == "num2") n2 = &f;
+        else if (f.key == "count") cnt = &f;
+    }
+    if (!idf) return 0;
+    std::set<long long> have, usedN1;
+    long long maxN1 = static_cast<long long>(base) - 1, maxN2 = 0;
+    for (uint32_t i = 0; i < s.count; ++i) {
+        Bytes e = readEntry(b, s, i);
+        if (entryIsEmpty(s, e)) continue;
+        have.insert(readField(e, *idf));
+        if (n1) {
+            long long v = readField(e, *n1);
+            usedN1.insert(v);
+            maxN1 = std::max(maxN1, v);
+        }
+        if (n2) maxN2 = std::max(maxN2, readField(e, *n2));
+    }
+    int added = 0;
+    for (auto& d : t.entries()) {
+        if (!d.id || have.count(d.id)) continue;
+        int idx = firstEmpty(b, s);
+        if (idx < 0) break;
+        Bytes e(s.size, 0);
+        if (n1) {
+            long long v = static_cast<long long>(base) + idx;
+            if (usedN1.count(v)) v = maxN1 + 1;
+            writeField(e, *n1, std::min(v, n1->max));
+            usedN1.insert(v);
+            maxN1 = std::max(maxN1, v);
+        }
+        if (n2) writeField(e, *n2, ++maxN2);
+        writeField(e, *idf, d.id);
+        if (cnt) writeField(e, *cnt, 1);
+        writeEntry(b, s, static_cast<uint32_t>(idx), e);
+        have.insert(d.id);
+        ++added;
+    }
+    return added;
+}
+
 namespace {
 
 // 日本語版か (文字列が Shift_JIS か)。Editor 2 の判定 (0x420220) と同じ:
@@ -245,6 +290,12 @@ void setupYw2Specs(const SaveBody& body, const GameData& d, GameSpecs& s) {
     soul.fields.insert(soul.fields.begin() + 2, num("exp", "経験値", 0x08, 2, 0, 0xFFFF));
     s.lists = {items, equip, important, soul};
     s.listBase = {0x0000, 0x1000, 0x2000, 0x3000};
+    s.listTools = {{{"いきもの全部",
+                     "いきもの (虫・魚) のうち、まだ持っていない種類を すべて どうぐに 1 つずつ加えます (Editor 3 の「いきもの全部」)。",
+                     [self, data](SaveBody& b) {
+                         int n = addAllMissing(b, self->lists[0], data->creature, 0x0000);
+                         return std::to_string(n) + " 種類のいきものを加えました。";
+                     }}}};
     s.listHeld = {false, true, false, true};
     // 持ち物: 妖怪の +0x20 と +0x24 に、持たせた そうび・魂 のキー (番号1 | 番号2 << 16) が入る。
     // そうびの +0x0C は持たせている数、魂の +0x0B は持たせているかどうか (実セーブで確認)
@@ -476,6 +527,7 @@ bool GameData::load(const std::function<std::string(const std::string&)>& readTs
     opt(bustersEquipment, "busters_equipment");
     opt(bustersTreasure, "busters_hidden_treasure");
     opt(map, "map");
+    opt(flags, "flags");
     std::string h = readTsv("hackslash"), be = readTsv("busters_equipment");
     if (!h.empty() && h.back() != '\n') h += '\n';
     if (!h.empty() || !be.empty()) bustersItem.loadTsv(h + be);

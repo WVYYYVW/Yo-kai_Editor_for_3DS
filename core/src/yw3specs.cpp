@@ -1,6 +1,7 @@
 // 妖怪ウォッチ3 (スシ・テンプラ・スキヤキ) のセーブの編集項目。
 // 位置と大きさは docs/spec_yw3_tabs.md (Yo-kai Editor 3 の解析と実セーブ 3 個で確認) による。
 // 主人公が 2 人いる: 男の子 = ケータ、女の子 = イナホ。図鑑はケータのものを扱う。
+#include <cstdio>
 #include <algorithm>
 #include <cstring>
 #include <ctime>
@@ -14,7 +15,7 @@ namespace yw {
 namespace {
 
 constexpr uint32_t SEC_YOUKAI = 0x07, SEC_YOUKAI_ORDER = 0x0a, SEC_INFO1 = 0x01, SEC_MONEY = 0x09, SEC_MYID = 0x14,
-                   SEC_INFO242 = 0xF2;
+                   SEC_INFO242 = 0xF2, SEC_MONEY_F = 0x1E;
 constexpr uint32_t Y_SIZE = 0x54, Y_COUNT = 656;
 // 妖怪の枠の中の位置
 constexpr uint32_t Y_NICK = 0x08, Y_OWNER = 0x30, Y_IV = 0x34, Y_SC = 0x39, Y_ATK = 0x46, Y_INSP = 0x47, Y_SOUL = 0x48,
@@ -229,6 +230,18 @@ void setupYw3Specs(const SaveBody& body, const GameData& d, GameSpecs& s) {
         s.listBase.push_back(l.base);
         s.listGroup.push_back(l.group);
     }
+    // どうぐ (ケータ・イナホ) に「いきもの全部」(Editor 3 のどうぐタブのボタン)
+    auto allCreatures = [self, data](size_t k) {
+        return ListTool{"いきもの全部",
+                        "いきもの (虫・魚) のうち、まだ持っていない種類を すべて どうぐに 1 つずつ加えます (Editor 3 の「いきもの全部」)。",
+                        [self, data, k](SaveBody& b) {
+                            int n = addAllMissing(b, self->lists[k], data->creature, 0x0000);
+                            return std::to_string(n) + " 種類のいきものを加えました。";
+                        }};
+    };
+    s.listTools.resize(s.lists.size());
+    s.listTools[0].push_back(allCreatures(0));
+    s.listTools[4].push_back(allCreatures(4));
 
     // ---- プレイヤー ----
     EntrySpec info;
@@ -236,18 +249,61 @@ void setupYw3Specs(const SaveBody& body, const GameData& d, GameSpecs& s) {
     info.fields.push_back(num("money", "お金", 0x00, 4, 0, 999999, "所持金 (最大 999999)"));
     info.fields.push_back(num("jungle", "ジャングルポイント", 0x04, 4, 0, 999999));
     info.fields.push_back(num("guts", "ガッツポイント", 0x08, 4, 0, 999999));
+    // イナホの お金・ポイント (セクション 0x1E。Editor 3 は 0x09 と同じ情報タブで開く)
+    EntrySpec infoF = info;
+    infoF.name = "イナホの情報"; infoF.section = SEC_MONEY_F;
+    infoF.fields.clear();
+    infoF.fields.push_back(num("moneyF", "イナホのお金", 0x00, 4, 0, 999999, "イナホの所持金 (最大 999999)"));
+    infoF.fields.push_back(num("jungleF", "イナホのジャングルポイント", 0x04, 4, 0, 999999));
+    infoF.fields.push_back(num("gutsF", "イナホのガッツポイント", 0x08, 4, 0, 999999));
     EntrySpec info1;
-    info1.name = "情報1"; info1.section = SEC_INFO1; info1.start = 0x284; info1.size = 1; info1.count = 1;
-    info1.fields.push_back(num("gasha", "今日の残りガシャ回数", 0, 1, 0, 255, "その日にまわせる残りの回数"));
+    info1.name = "情報1"; info1.section = SEC_INFO1; info1.start = 0; info1.size = 0x289; info1.count = 1;
+    info1.fields.push_back(num("gasha", "今日の残りガシャ回数", 0x284, 1, 0, 255, "その日にまわせる残りの回数"));
+    info1.fields.push_back(num("reserved", "予約された大辞典の枠", 0x288, 1, 0, 255,
+                               "Editor 3 の「予約された大辞典の枠の数」。実セーブでは 47。ふつうは変えないでください"));
+    info1.fields.push_back(flag("noDeath", "死なない", 0x005, 1,
+                                "Editor 3 の「死なない」。ON にすると戦闘で負けなくなると見られます (セクション 1 の +5 のビット 1)"));
     EntrySpec info2;
     info2.name = "情報2"; info2.section = SEC_INFO242; info2.start = 0x54; info2.size = 4; info2.count = 1;
     info2.fields.push_back(num("wanted", "ウォンテッドポイント", 0, 4, 0, 999999));
     EntrySpec where;
-    where.name = "いる場所"; where.section = SEC_INFO242; where.start = 0x128; where.size = 4; where.count = 1;
+    where.name = "いる場所"; where.section = SEC_INFO242; where.start = 0x128; where.size = 0x64; where.count = 1;
     where.fields.push_back(table("map", "ケータのいる場所", 0, 4, &d.map,
                                  "次に始めたときのマップ。座標は変えないので、別のマップにすると変な場所に出ることがあります"));
+    where.fields.push_back(table("mapF", "イナホのいる場所", 0x60, 4, &d.map,
+                                 "イナホで次に始めたときのマップ。座標は変えないので、別のマップにすると変な場所に出ることがあります"));
+    // フラグ (Editor 3 の情報1 の一覧。flags.xml の id k = セクション 1 の +0x974 からビット k−1)
+    EntrySpec flags;
+    flags.name = "フラグ"; flags.section = SEC_INFO1; flags.start = 0x974; flags.size = 26; flags.count = 1;
+    for (auto& f : d.flags.entries()) {
+        if (f.id < 1 || f.id > 26 * 8) continue;
+        char head[16];
+        std::snprintf(head, sizeof head, "フラグ%03u ", static_cast<unsigned>(f.id));
+        FieldDef fd = flag("", "", (f.id - 1) / 8, static_cast<int>((f.id - 1) % 8),
+                           "Editor 3 の「フラグ」一覧の項目 (名前は地名)。意味はゲームで確かめていません");
+        fd.key = "flag" + std::to_string(f.id);
+        fd.label = head + f.name;
+        flags.fields.push_back(fd);
+    }
     s.player = info;
-    s.playerExtra = {info1, info2, where};
+    s.playerExtra = {infoF, info1, info2, where};
+    if (!flags.fields.empty()) s.playerExtra.push_back(flags);
+
+    // ---- プレイヤーのツール (Editor 3 の情報1 のボタン) ----
+    s.playerTools.push_back({"一日一回イベントリセット",
+        "1 日に 1 回だけのイベントを、もう一度できるようにします (セクション 1 の +0xA94〜0xAB3 を 0 にする。Editor 3 と同じ)。",
+        [](SaveBody& b) {
+            for (uint32_t o = 0xA94; o < 0xAB4; o += 4) b.write(SEC_INFO1, o, 4, 0);
+            return std::string("一日一回イベントをリセットしました。");
+        }});
+    s.playerTools.push_back({"レジェンド再解放",
+        "レジェンド妖怪の封印をもう一度解けるようにします (セクション 1 の +0xA8C と +0xA8D を 0 にする。Editor 3 と同じ)。"
+        "妖怪ウォッチ3 で本当にこの意味かは、ゲームで確かめていません。",
+        [](SaveBody& b) {
+            b.write(SEC_INFO1, 0xA8C, 1, 0);
+            b.write(SEC_INFO1, 0xA8D, 1, 0);
+            return std::string("レジェンドの解放の状態を戻しました。");
+        }});
 
     // ---- 妖怪大辞典 (ケータ) ----
     s.seen = [](const SaveBody& b, int n) { return getBit(b, MEDAL_SEEN, n); };

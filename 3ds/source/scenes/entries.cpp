@@ -394,13 +394,19 @@ public:
         if (isYoukai_) tools = a.specs.youkaiTools;
         else {
             uint16_t base = 0;
+            size_t li = a.specs.lists.size();
             for (size_t k = 0; k < a.specs.lists.size(); ++k)
-                if (&a.specs.lists[k] == spec_ && k < a.specs.listBase.size()) base = a.specs.listBase[k];
+                if (&a.specs.lists[k] == spec_) {
+                    li = k;
+                    if (k < a.specs.listBase.size()) base = a.specs.listBase[k];
+                }
             const yw::EntrySpec* sp = spec_;
             tools.push_back({"自動付番", "使っている枠に、番号1・番号2 を前から順に振り直します。",
                              [sp, base](yw::SaveBody& b) {
                                  return std::to_string(yw::autoNumber(b, *sp, base)) + " 件に番号を振り直しました。";
                              }});
+            if (li < a.specs.listTools.size())
+                for (auto& t : a.specs.listTools[li]) tools.push_back(t);
         }
         std::vector<std::string> names;
         for (auto& t : tools) names.push_back(t.label);
@@ -744,6 +750,22 @@ public:
     void revert() {
         for (auto& e : edits_) e.revert();
     }
+    // ツール (一日一回イベントリセット など)。適用していない変更は先に適用する
+    void toolsMenu() {
+        App& a = the();
+        const auto& tools = a.specs.playerTools;
+        if (tools.empty()) return;
+        std::vector<std::string> names;
+        for (auto& t : tools) names.push_back(t.label);
+        int c = choose("ツール", names, 0, [this] { drawTop(); });
+        if (c < 0) return;
+        if (!confirm(tools[c].label, tools[c].description + "\n実行しますか?", [this] { drawTop(); }, true)) return;
+        if (anyChanged()) apply();
+        std::string msg = tools[c].run(a.save.body);
+        a.dirty = true;
+        for (size_t k = 0; k < specs_.size(); ++k) edits_[k] = yw::PendingEdit(specs_[k], yw::readEntry(a.save.body, *specs_[k], 0));
+        message(tools[c].label, msg + "\n(保存するとゲームに反映)", [this] { drawTop(); });
+    }
     void addTo(long long delta) {
         if (lv_.cursor >= static_cast<int>(rows_.size())) return;
         auto& r = rows_[lv_.cursor];
@@ -772,6 +794,7 @@ public:
             if (bs[k].hit()) { addTo(steps[k]); return; }
         if ((in.down & KEY_START) || applyButton().hit()) { apply(); return; }
         if (revertButton().hit()) { revert(); return; }
+        if (in.down & KEY_X) { toolsMenu(); return; }
         if (in.down & KEY_B) {
             if (anyChanged() && !confirm("戻る", "適用していない変更があります。\n捨てて戻りますか?", [this] { drawTop(); }, true))
                 return;
@@ -796,7 +819,8 @@ public:
             for (size_t i = 0; i < lines.size() && i < 2; ++i)
                 g.text(lines[i], 12, 192 + i * 13, 0.42f, color::ink, Left, 376);
         }
-        g.footerHint("A:入力 ←→:±1 (L/R+←→:±1000) START:適用 B:戻る", true);
+        g.footerHint(the().specs.playerTools.empty() ? "A:入力 ←→:±1 (L/R+←→:±1000) START:適用 B:戻る"
+                                                     : "A:入力 ←→:±1 (L/R+←→:±1000) X:ツール START:適用 B:戻る", true);
     }
     void drawBottom() override {
         Gfx& g = gfx();

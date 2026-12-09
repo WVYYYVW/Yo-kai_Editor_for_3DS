@@ -16,6 +16,7 @@ struct GameData {
     DataTable item;          // どうぐ一覧で選べるもの = いきもの (creature) + どうぐ (consume)
     // 妖怪ウォッチ3 だけの表 (無いゲームでは空のまま)
     DataTable hackslash, bustersEquipment, bustersTreasure, map;
+    DataTable flags;         // 妖怪ウォッチ3 の情報1 のフラグ一覧 (Editor 3 の flags.xml。id k = ビット k−1)
     DataTable bustersItem;   // バスターズのアイテムボックス・ポーチで選べるもの = hackslash + busters_equipment
     // 妖怪ウォッチバスターズだけの表 (data/ywb。無いゲームでは空のまま)
     DataTable technic, aura;
@@ -48,6 +49,10 @@ struct GameSpecs {
     // 妖怪の枠を消す前に呼ぶ (並びのセクションから外す)
     std::function<void(SaveBody&, uint32_t index)> onClearYoukai;
     std::vector<ListTool> youkaiTools;
+    // lists ごとのツール (自動付番のあとに並ぶ。足りない分は無し)
+    std::vector<std::vector<ListTool>> listTools;
+    // プレイヤーの画面のツール (一日一回イベントリセット など)
+    std::vector<ListTool> playerTools;
     // 妖怪に持たせる物の一覧 (魂・そうび)。lists と同じ並びで、true の一覧に追加するときは先に持ち物を外す
     std::vector<bool> listHeld;
     // すべての妖怪の持ち物 (魂・そうび) を外して空にする。外した妖怪の数を返す (無いゲームでは空)
@@ -64,5 +69,8 @@ void setupYw3Specs(const SaveBody& body, const GameData& d, GameSpecs& s);
 void setupYwbSpecs(const SaveBody& body, const GameData& d, GameSpecs& s);
 // 一覧の自動付番 (ID が 0 でない枠に、番号1 = base + k、番号2 = k + 1)。振り直した数を返す
 int autoNumber(SaveBody& b, const EntrySpec& s, uint16_t base);
+// 表にあって一覧にまだ無い種類を、空きの枠に個数 1 で全部加える (いきもの全部)。加えた数を返す。
+// 番号1 = 基準値 + 枠の位置 (重なるときは いちばん大きい番号1 + 1)、番号2 = いちばん大きい番号2 + 1 (画面の追加と同じ)
+int addAllMissing(SaveBody& b, const EntrySpec& s, const DataTable& t, uint16_t base);
 
 }  // namespace yw

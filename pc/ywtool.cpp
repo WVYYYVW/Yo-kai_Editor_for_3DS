@@ -174,6 +174,22 @@ int main(int argc, char** argv) {
         yw::writeEntry(b, items, it, ie);
         sp.setMedallium(b, 1, true, true);
         sp.setMedallium(b, 2, false, false);
+        // 一覧とプレイヤーのツール (いきもの全部・一日一回イベントリセット など) を一度ずつ動かす
+        for (size_t k = 0; k < sp.listTools.size(); ++k)
+            for (auto& t : sp.listTools[k]) {
+                int before = used(b, sp.lists[k]);
+                std::string msg = t.run(b);
+                std::printf("     %s / %s: %s (%d → %d)\n", sp.lists[k].name.c_str(), t.label.c_str(), msg.c_str(), before,
+                            used(b, sp.lists[k]));
+            }
+        for (auto& t : sp.playerTools) std::printf("     %s: %s\n", t.label.c_str(), t.run(b).c_str());
+        // プレイヤーの画面の項目 (フラグなど) がすべて読めること
+        int pf = 0;
+        for (auto& x : sp.playerExtra) {
+            Bytes pe = yw::readEntry(b, x, 0);
+            for (auto& f : x.fields) { yw::formatField(pe, f); ++pf; }
+        }
+        std::printf("     プレイヤーの項目: %d\n", pf);
         Bytes out = sf.save();
         // 読み直して確かめる
         yw::SaveFile r;
@@ -210,7 +226,8 @@ int main(int argc, char** argv) {
         orig.load(game, head);
         for (const yw::Section* sec : rb.all()) {
             if (!sec->children.empty()) continue;
-            if (sec->id == 0x01 || sec->id == items.section || sec->id == 0x07 || sec->id == 0x09 || sec->id == 0x0a) continue;
+            if (sec->id == 0x01 || sec->id == items.section || sec->id == 0x07 || sec->id == 0x09 || sec->id == 0x0a ||
+                sec->id == sp.player.section || sec->id == sp.playerExtra[0].section) continue;
             if (orig.body.readBytes(sec->id, 0, sec->size) != rb.readBytes(sec->id, 0, sec->size)) {
                 std::printf("     変わったセクション: %02x\n", sec->id);
                 othersSame = false;
