@@ -53,10 +53,9 @@ void Button::draw(bool focused, u32 fill) const {
     Gfx& g = gfx();
     bool down = pressed();
     u32 f = !enabled ? color::stripe : down ? color::gold : focused ? color::select : fill;
-    // 押している間は影の位置まで沈める
-    float dy = down ? 2.0f : 0.0f;
-    if (!down) g.roundRect(x, y + 2, w, h, 8, color::footer);        // 影
-    g.roundRect(x, y + dy, w, h, 8, f, color::edge, 2);
+    // 押している間は少し沈め、差し色で塗る
+    float dy = down ? 1.0f : 0.0f;
+    g.roundRect(x, y + dy, w, h, 4, f, f == fill && fill != color::paper ? f : color::edge, 1);
     float size = h < 28 ? 0.5f : sz::button;
     g.text(label, x + w / 2, midY(y + dy, h, size), size, enabled ? color::textOn(f) : color::inkSoft, Center, w - 10);
 }
@@ -80,7 +79,8 @@ void drawToast() {
     g.resetView();
     float in = easeOut(g_toastT / 10.0f), out = g_toastT > kLife - 12 ? easeOut((g_toastT - (kLife - 12)) / 12.0f) : 0;
     float y = -34 + 40 * in - 40 * out;
-    g.roundRect(60, y, 280, 30, 10, color::paper, color::gold, 2);
+    g.roundRect(60, y, 280, 30, 4, color::paper, color::edge, 1);
+    g.rect(60, y, 3, 30, color::header);
     g.text(g_toast, 200, midY(y, 30, 0.52f), 0.52f, color::ink, Center, 264);
     if (++g_toastT > kLife) g_toastT = -1;
 }
@@ -99,13 +99,12 @@ void touchFx() {
     g.resetView();
     for (auto& r : g_ripples) {
         float k = easeOut(r.t / 16.0f);
-        g.circle(r.x, r.y, 6 + 22 * k, withAlpha(color::gold, static_cast<int>(150 * (1 - k))));
-        g.circle(r.x, r.y, 3 + 10 * k, withAlpha(color::white, static_cast<int>(170 * (1 - k))));
+        g.circle(r.x, r.y, 6 + 20 * k, withAlpha(color::white, static_cast<int>(60 * (1 - k))));
         ++r.t;
     }
     g_ripples.erase(std::remove_if(g_ripples.begin(), g_ripples.end(), [](const Ripple& r) { return r.t > 16; }),
                     g_ripples.end());
-    if (in.touching && !in.dragged) g.circle(in.tx, in.ty, 5, withAlpha(color::header, 120));
+    if (in.touching && !in.dragged) g.circle(in.tx, in.ty, 4, withAlpha(color::white, 90));
 }
 
 // ---- 一覧 ---------------------------------------------------------------------------
@@ -189,8 +188,7 @@ void ListView::draw() {
             if (animY_ < 0 || std::fabs(animY_ - target) > h) animY_ = target;
             animY_ += (target - animY_) * 0.4f;
             if (std::fabs(animY_ - target) < 0.5f) animY_ = target;
-            float p = 0.5f + 0.5f * std::sin(g.frameCount() * 0.15f);
-            g.outline(x, animY_, w - 8, rowH - 1, 2, withAlpha(color::header, static_cast<int>(140 + 110 * p)));
+            g.outline(x, animY_, w - 8, rowH - 1, 2, color::header);
         }
         // 決定したときは、選んでいる行が白く光る
         if (flash_ > 0) {
@@ -201,8 +199,8 @@ void ListView::draw() {
     if (count > vis) {                                  // スクロールバー
         float barH = std::max(16.0f, h * vis / count);
         float barY = y + (h - barH) * scroll / std::max(1, count - vis);
-        g.rect(x + w - 6, y, 6, h, color::stripe);
-        g.roundRect(x + w - 6, barY, 6, barH, 3, color::header);
+        g.rect(x + w - 4, y, 3, h, color::stripe);
+        g.rect(x + w - 4, barY, 3, barH, color::inkSoft);
     }
 }
 
@@ -307,9 +305,10 @@ static void dialogFrame(const std::string& title, const std::vector<std::string>
     Gfx& g = gfx();
     g.beginFrame();
     dialogBack(drawTop, t);
-    g.roundRect(6, 6, 308, 228, 10, color::paper, color::ink, 3);
-    g.rect(9, 9, 302, 28, dangerous ? color::danger : color::header);
-    g.text(title, 160, midY(9, 28, 0.6f), 0.6f, color::white, Center, 290);
+    g.roundRect(6, 6, 308, 228, 6, color::paper, color::edge, 1);
+    g.rect(7, 7, 306, 30, color::footer);
+    g.rect(7, 7, 3, 30, dangerous ? color::danger : color::header);
+    g.text(title, 160, midY(7, 30, 0.56f), 0.56f, color::ink, Center, 290);
     float y = 44;
     for (int i = 0; i < kDialogLines && scroll + i < static_cast<int>(lines.size()); ++i) {
         g.text(lines[scroll + i], 18, y, sz::body, color::ink, Left, 284);
@@ -379,9 +378,10 @@ int choose(const std::string& title, const std::vector<std::string>& options, in
         Gfx& g = gfx();
         g.beginFrame();
         dialogBack(drawTop, t++);
-        g.roundRect(8, 8, 304, 224, 10, color::paper, color::ink, 3);
-        g.rect(11, 11, 298, 28, color::header);
-        g.text(title, 160, 15, 0.55f, color::white, Center, 280);
+        g.roundRect(8, 8, 304, 224, 6, color::paper, color::edge, 1);
+        g.rect(9, 9, 302, 30, color::footer);
+        g.rect(9, 9, 3, 30, color::header);
+        g.text(title, 160, midY(9, 30, 0.55f), 0.55f, color::ink, Center, 280);
         lv.draw();
         touchFx();
         g.endFrame();
@@ -488,13 +488,14 @@ bool sortMenu(yw::ListQuery& q, const std::vector<yw::SortKey>& keys, bool hasFl
         Gfx& g = gfx();
         g.beginFrame();
         dialogBack(drawTop, t++);
-        g.roundRect(6, 4, 308, 214, 10, color::paper, color::ink, 3);
-        g.rect(9, 7, 302, 28, color::header);
-        g.text("並べ替え・絞り込み", 160, midY(7, 28, 0.6f), 0.6f, color::white, Center, 290);
+        g.roundRect(6, 4, 308, 214, 6, color::paper, color::edge, 1);
+        g.rect(7, 5, 306, 30, color::footer);
+        g.rect(7, 5, 3, 30, color::header);
+        g.text("並べ替え・絞り込み", 160, midY(5, 30, 0.56f), 0.56f, color::ink, Center, 290);
         for (int i = 0; i < nv; ++i) {
             float y = top + i * rh;
             float h = rh - 3;
-            g.roundRect(14, y, 292, h, 6, i == row ? color::select : color::cream, color::edge, 1);
+            g.roundRect(14, y, 292, h, 4, i == row ? color::select : color::cream, i == row ? color::header : color::edge, 1);
             float lw = g.text(rows[i].first, 22, midY(y, h, sz::label), sz::label, color::inkSoft, Left, 120);
             g.text("◀ " + rows[i].second + " ▶", 298, midY(y, h, sz::row), sz::row, color::ink, Right, 292 - lw - 20);
         }

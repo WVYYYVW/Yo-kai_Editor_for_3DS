@@ -449,7 +449,7 @@ public:
         const GuidePage& p = kGuidePages[page_];
         g.panel(8, 36, 384, 180);
         g.text(p.title, 200, 42, 0.72f, color::header, Center, 360);
-        g.rect(20, 70, 360, 2, color::gold);
+        g.rect(20, 70, 360, 1, color::edge);
         // 入りきらなければ文字を小さくする (7 行 → 8 行 → 9 行)
         float size = 0.48f, step = 19;
         auto lines = wrap(p.body, 360, size);
@@ -464,12 +464,11 @@ public:
         Gfx& g = gfx();
         g.background(false);
         g.headerBar("使い方", "", false);
-        // ページの点: 今のページは大きく、ゆっくり光る
-        float gap = 22, x0 = 160 - gap * (kGuideCount - 1) / 2;
-        float p = 0.5f + 0.5f * std::sin(g.frameCount() * 0.12f);
+        // ページの印: 今のページは差し色の長い線、ほかは短い線
+        float gap = 26, x0 = 160 - gap * (kGuideCount - 1) / 2;
         for (int i = 0; i < kGuideCount; ++i) {
-            if (i == page_) g.circle(x0 + i * gap, 62, 7 + p, color::header);
-            else g.circle(x0 + i * gap, 62, 4, i < page_ ? color::gold : color::inkSoft);
+            if (i == page_) g.rect(x0 + i * gap - 9, 61, 18, 3, color::header);
+            else g.rect(x0 + i * gap - 5, 61, 10, 3, color::edge);
         }
         backButton().draw();
         nextButton().draw(true, color::gold);
@@ -496,7 +495,7 @@ public:
         lv.drawRow = [](int i, float x, float y, float w, float h, bool sel) {
             const GameTitle& t = the().titles[i];
             Gfx& g = gfx();
-            g.roundRect(x + 4, y + 2, w - 8, h - 4, 8, sel ? color::select : color::paper, color::edge, 2);
+            g.roundRect(x + 4, y + 2, w - 8, h - 4, 4, sel ? color::select : color::paper, sel ? color::header : color::edge, 1);
             g.text(t.name, x + 14, y + 8, 0.62f, color::ink, Left, w - 30);
             char id[64];
             std::snprintf(id, sizeof id, "%016llX  スロット %d 個", static_cast<unsigned long long>(t.titleId),
@@ -518,13 +517,12 @@ public:
     void drawTop() override {
         Gfx& g = gfx();
         g.background(true);
-        g.headerBar("妖怪ウォッチ セーブエディタ", "v1.4.0");
-        // 題字 (Mochiy Pop One で作った絵。無ければ内蔵フォントの文字)
-        if (!g.titleLogo(200, 30)) {
-            g.text("妖怪ウォッチ", 200, 40, 1.0f, color::ink, Center);
-            g.text("セーブエディタ", 200, 78, 1.0f, color::header, Center);
-        }
-        g.text("by WVYYYVW", 200, 125, 0.44f, color::inkSoft, Center);
+        g.headerBar("Yo-kai Editor", "v1.4.0");
+        // 題字: 字の間を空けた英字と、差し色の細い線
+        g.spacedText("YO-KAI EDITOR", 200, 50, 0.95f, color::ink, 4);
+        g.rect(184, 88, 32, 2, color::header);
+        g.text("Save editor for YO-KAI WATCH", 200, 98, 0.46f, color::inkSoft, Center);
+        g.text("by WVYYYVW", 200, 118, 0.4f, color::inkSoft, Center);
         // 選んでいるゲーム
         g.panel(16, 140, 368, 74);
         if (lv.count) {
@@ -594,7 +592,7 @@ public:
         auto& slots = the().title.slots;
         g.panel(20, 44, 360, 120);
         if (!slots.empty()) {
-            g.text("セーブデータ " + std::to_string(slots[cursor]), 200, 70, 1.0f, color::header, Center, 340);
+            g.text("セーブデータ " + std::to_string(slots[cursor]), 200, 70, 1.0f, color::ink, Center, 340);
             g.text("A または タップ で開きます", 200, 124, 0.5f, color::ink, Center, 340);
         }
         g.panel(20, 178, 360, 36);

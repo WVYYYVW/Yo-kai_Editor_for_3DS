@@ -19,23 +19,39 @@ bool Gfx::init() {
     top_ = C2D_CreateScreenTarget(GFX_TOP, GFX_LEFT);
     bottom_ = C2D_CreateScreenTarget(GFX_BOTTOM, GFX_LEFT);
     buf_ = C2D_TextBufNew(8192);
-    logo_ = C2D_SpriteSheetLoad("romfs:/gfx/title.t3x");   // 無くても動く (文字で出す)
     return top_ && bottom_ && buf_;
 }
 
 void Gfx::exit() {
     if (buf_) C2D_TextBufDelete(buf_);
-    if (logo_) C2D_SpriteSheetFree(logo_);
     C2D_Fini();
     C3D_Fini();
     gfxExit();
 }
 
-bool Gfx::titleLogo(float cx, float y) {
-    if (!logo_) return false;
-    C2D_Image img = C2D_SpriteSheetGetImage(logo_, 0);
-    C2D_DrawImageAt(img, cx - img.subtex->width / 2.0f, y, 0.5f);
-    return true;
+void Gfx::spacedText(const std::string& str, float cx, float y, float size, u32 c, float spacing) {
+    std::vector<std::string> chars;
+    for (size_t i = 0; i < str.size();) {
+        size_t n = 1;
+        unsigned char b = static_cast<unsigned char>(str[i]);
+        if (b >= 0xF0) n = 4;
+        else if (b >= 0xE0) n = 3;
+        else if (b >= 0xC0) n = 2;
+        chars.push_back(str.substr(i, n));
+        i += n;
+    }
+    std::vector<float> w;
+    float total = 0;
+    for (auto& ch : chars) {
+        w.push_back(ch == " " ? size * 9 : textWidth(ch, size));
+        total += w.back();
+    }
+    total += spacing * (chars.empty() ? 0 : chars.size() - 1);
+    float x = cx - total / 2;
+    for (size_t i = 0; i < chars.size(); ++i) {
+        if (chars[i] != " ") text(chars[i], x, y, size, c);
+        x += w[i] + spacing;
+    }
 }
 
 void Gfx::beginFrame() {
@@ -241,18 +257,16 @@ float Gfx::text(const std::string& str, float x, float y, float size, u32 c, Ali
 void Gfx::background(bool topScreen) {
     int w = topScreen ? TOP_W : BOTTOM_W;
     rect(0, 0, w, SCREEN_H, color::cream);
-    // 斜めの薄い縞で地に動きを出す
-    for (int i = -SCREEN_H; i < w; i += 24) line(i, SCREEN_H, i + SCREEN_H, 0, 6, color::stripe);
 }
 
 void Gfx::headerBar(const std::string& title, const std::string& right, bool topScreen) {
     int w = topScreen ? TOP_W : BOTTOM_W;
-    rect(0, 0, w, 26, color::header);
-    rect(0, 26, w, 3, color::headerDark);
-    rect(0, 29, w, 2, color::gold);
+    rect(0, 0, w, 30, color::footer);
+    rect(0, 30, w, 1, color::edge);
+    rect(0, 8, 3, 14, color::header);
     float rw = 0;
-    if (!right.empty()) rw = text(right, w - 8, 6, 0.5f, color::white, Right, w * 0.45f);
-    text(title, 10, 4, 0.62f, color::white, Left, w - 18 - (rw > 0 ? rw + 12 : 0));
+    if (!right.empty()) rw = text(right, w - 10, midY(0, 30, 0.46f), 0.46f, color::inkSoft, Right, w * 0.45f);
+    text(title, 12, midY(0, 30, 0.56f), 0.56f, color::ink, Left, w - 22 - (rw > 0 ? rw + 12 : 0));
 }
 
 void Gfx::footerHint(const std::string& hint, bool topScreen) {
@@ -262,7 +276,7 @@ void Gfx::footerHint(const std::string& hint, bool topScreen) {
     text(hint, w / 2.0f, midY(SCREEN_H - 20, 20, sz::hint), sz::hint, color::inkSoft, Center, w - 10);
 }
 
-void Gfx::panel(float x, float y, float w, float h, u32 fill) { roundRect(x, y, w, h, 8, fill, color::edge, 2); }
+void Gfx::panel(float x, float y, float w, float h, u32 fill) { roundRect(x, y, w, h, 4, fill, color::edge, 1); }
 
 
 }  // namespace ui

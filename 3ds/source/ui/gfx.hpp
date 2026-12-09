@@ -15,26 +15,26 @@ constexpr int TOP_W = 400, BOTTOM_W = 320, SCREEN_H = 240;
 
 namespace color {
 constexpr u32 rgba(u8 r, u8 g, u8 b, u8 a = 255) { return C2D_Color32(r, g, b, a); }
-// 暗い地に、妖怪ウォッチ風の赤と金を差す配色 (ダークモード)
-constexpr u32 header = rgba(0xD9, 0x3A, 0x26);      // 見出し帯の赤
-constexpr u32 headerDark = rgba(0x7A, 0x1A, 0x10);
-constexpr u32 gold = rgba(0xF2, 0xB1, 0x1B);        // 強調の金
-constexpr u32 cream = rgba(0x15, 0x17, 0x1E);       // 地
-constexpr u32 paper = rgba(0x24, 0x28, 0x33);       // 枠の中
-constexpr u32 ink = rgba(0xEC, 0xE8, 0xE1);         // 文字
-constexpr u32 inkSoft = rgba(0x9A, 0xA0, 0xAE);
-constexpr u32 edge = rgba(0x52, 0x59, 0x6C);        // 枠・ボタンの縁取り
-constexpr u32 dark = rgba(0x1A, 0x14, 0x10);        // 明るい色 (金など) の上の文字
-constexpr u32 footer = rgba(0x0B, 0x0C, 0x10);      // 画面下の案内の帯
+// 暗い無彩色の地に、赤を 1 色だけ差し色に使う配色 (ミニマル・ダーク)
+constexpr u32 header = rgba(0xE5, 0x48, 0x4D);      // 差し色 (選択の枠・見出しの印・大事なボタン)
+constexpr u32 headerDark = rgba(0x0B, 0x0D, 0x10);
+constexpr u32 gold = header;                          // 大事なボタン・目印 (差し色と同じ)
+constexpr u32 cream = rgba(0x11, 0x13, 0x17);       // 地
+constexpr u32 paper = rgba(0x1A, 0x1D, 0x23);       // 枠の中
+constexpr u32 ink = rgba(0xE6, 0xE8, 0xEB);         // 文字
+constexpr u32 inkSoft = rgba(0x8A, 0x90, 0x9A);
+constexpr u32 edge = rgba(0x2B, 0x2F, 0x37);        // 枠・ボタンの細い線
+constexpr u32 dark = rgba(0x11, 0x13, 0x17);        // 明るい色の上の文字
+constexpr u32 footer = rgba(0x0B, 0x0D, 0x10);      // 見出しと案内の帯
 constexpr u32 white = rgba(0xFF, 0xFF, 0xFF);
-constexpr u32 select = rgba(0x5A, 0x47, 0x1A);      // 選択中の行
-constexpr u32 changed = rgba(0x5A, 0xAE, 0xF5);     // 未適用の変更 (青)
-constexpr u32 changedBg = rgba(0x1C, 0x33, 0x4E);
-constexpr u32 marked = rgba(0x4C, 0xC4, 0x6C);      // 複数選択の印 (緑)
-constexpr u32 danger = rgba(0xFF, 0x6B, 0x5E);
-constexpr u32 dangerBg = rgba(0x4E, 0x22, 0x26);    // 消す・戻すボタン
-constexpr u32 shade = rgba(0, 0, 0, 0xB0);
-constexpr u32 stripe = rgba(0x1B, 0x1E, 0x27);      // 一覧の縞
+constexpr u32 select = rgba(0x25, 0x2A, 0x32);      // 選択中の行
+constexpr u32 changed = rgba(0x6E, 0xA8, 0xFE);     // 未適用の変更 (青)
+constexpr u32 changedBg = rgba(0x18, 0x26, 0x3A);
+constexpr u32 marked = rgba(0x3D, 0xBE, 0x7B);      // 複数選択の印 (緑)
+constexpr u32 danger = rgba(0xFF, 0x63, 0x69);
+constexpr u32 dangerBg = rgba(0x3A, 0x1D, 0x21);    // 消す・戻すボタン
+constexpr u32 shade = rgba(0, 0, 0, 0xB8);
+constexpr u32 stripe = rgba(0x15, 0x18, 0x1D);      // 一覧の縞
 
 // 明るい色か (その上の文字を暗くするため)。C2D_Color32 は r | g<<8 | b<<16 | a<<24
 constexpr bool isLight(u32 c) {
@@ -85,8 +85,8 @@ public:
     void resetView();
     // 描いた回数 (アニメーションの時計。1 秒に 60)
     u32 frameCount() const { return frames_; }
-    // タイトル画面の題字の絵 (romfs:/gfx/title.t3x、384×94)。中心 x・上端 y に描く。絵が無ければ false
-    bool titleLogo(float cx, float y);
+    // 字の間を空けて描く (英字の題字など)。中心 x に揃える
+    void spacedText(const std::string& str, float cx, float y, float size, u32 c, float spacing);
 
     // よく使う部品
     void background(bool topScreen);
@@ -98,7 +98,6 @@ private:
     C3D_RenderTarget* top_ = nullptr;
     C3D_RenderTarget* bottom_ = nullptr;
     C2D_TextBuf buf_ = nullptr;
-    C2D_SpriteSheet logo_ = nullptr;
     u32 frames_ = 0;
 };
 

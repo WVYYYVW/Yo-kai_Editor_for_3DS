@@ -94,7 +94,7 @@ Editor 2 にあったツール (一覧で L を押します):
 - 下画面の「選んでいるもの」の枠を上下になぞると、上画面の一覧が動きます。▲▼ で 1 ページずつ動かせます。
 - 枠をタップすると決定 (A と同じ) です。
 - 編集画面では、下画面のボタンで −10 / −1 / +1 / +10 (プレイヤーは ±1000) と、適用・元に戻す・削除ができます。
-- 押したボタンが沈む、触れた所に輪が広がる、画面が切り替わるときにすべり込む、などの動きを付けています。
+- 画面は暗い無彩色に赤を 1 色だけ差した、細い線と平らな面のミニマルなデザインです。押したボタンが少し沈む、触れた所に薄い輪が出る、画面が切り替わるときにすべり込む、などの控えめな動きを付けています。
 
 | ボタン | 一覧 | 編集画面 |
 |---|---|---|
@@ -147,9 +147,7 @@ Editor 2 にあったツール (一覧で L を押します):
 - アイコンとタイトル (`3ds/assets/icon.smdh`) は `tools/make_smdh.py` で作ったものを使います。
   日本語のタイトルをコマンドラインで渡すと、Windows では文字化けすることがあるためです。
   アイコンとバナーの絵 (`3ds/assets/icon.png`、`banner.png`) は、`3ds/assets/src/icon_source.png` から `tools/make_assets.py` で作ります。
-- HOME メニューでアプリを選んだときに鳴る曲 (`3ds/assets/banner.wav`、約 2.9 秒) は、このアプリのために作った曲で、`tools/make_banner_sound.py` で作ります。
-- タイトル画面の題字 (`3ds/romfs/gfx/title.t3x`) は、フォント Mochiy Pop One で `tools/make_title_logo.py` が描いた絵 (`3ds/assets/title_logo.png`) を
-  `tex3ds -f rgba8 -z auto -o 3ds/romfs/gfx/title.t3x 3ds/assets/title_logo.png` で変換したものです。アプリには絵だけを入れ、フォントのファイルは入れていません。
+- HOME メニューでアプリを選んだときに鳴る曲 (`3ds/assets/banner.wav`、約 2.9 秒) は、このアプリのために作った静かな曲で、`tools/make_banner_sound.py` で作ります。
 
 ### 動くバナー (HOME メニューでアプリを選んだときの上画面)
 
@@ -204,7 +202,6 @@ docs/   セーブの仕様 (Yo-kai Editor 2 の解析と実セーブでの確認
 
 - 作者: WVYYYVW
 - 元にしたエディタ: Yo-kai Editor / Yo-kai Editor 2 / Yo-kai Editor 3 / Yo-kai Editor B2 / Yo-kai Editor Getto (togenyan)
-- 題字のフォント: [Mochiy Pop One](https://github.com/fontdasu/Mochiypop) (Copyright 2020 The Mochiypop Project Authors、SIL Open Font License 1.1。ライセンス文は `3ds/assets/fonts/OFL.txt`)
 - 妖怪のランク・種族のデータ: [Emerick2/yo-kai-API](https://github.com/Emerick2/yo-kai-API)、[jimmyhillis/yokai-watch](https://github.com/jimmyhillis/yokai-watch)
 
 ## 参考
