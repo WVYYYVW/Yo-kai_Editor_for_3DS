@@ -57,11 +57,6 @@ void Button::draw(bool focused, u32 fill) const {
     float dy = down ? 2.0f : 0.0f;
     if (!down) g.roundRect(x, y + 2, w, h, 8, color::inkSoft);       // 影
     g.roundRect(x, y + dy, w, h, 8, f, color::ink, 2);
-    if (focused && enabled && !down) {
-        // 選んでいるボタンは、縁がゆっくり光る
-        float p = 0.5f + 0.5f * std::sin(g.frameCount() * 0.12f);
-        g.outline(x - 2, y - 2, w + 4, h + 4, 2, withAlpha(color::header, static_cast<int>(90 + 150 * p)));
-    }
     float size = h < 28 ? 0.5f : sz::button;
     g.text(label, x + w / 2, midY(y + dy, h, size), size, enabled ? color::ink : color::inkSoft, Center, w - 10);
 }
@@ -187,18 +182,10 @@ void ListView::draw() {
         float ry = y + i * rowH;
         if (drawRow) drawRow(scroll + i, x, ry, w - 8, rowH, scroll + i == cursor);
     }
-    // カーソルの枠: 選んだ行へ すっと動き、縁がゆっくり光る。決定したときは白く光る
-    if (count > 0 && cursor >= scroll && cursor < scroll + vis) {
-        float target = y + (cursor - scroll) * rowH;
-        if (animY_ < 0 || std::fabs(animY_ - target) > h) animY_ = target;
-        animY_ += (target - animY_) * 0.4f;
-        if (std::fabs(animY_ - target) < 0.5f) animY_ = target;
-        float p = 0.5f + 0.5f * std::sin(g.frameCount() * 0.15f);
-        g.outline(x, animY_, w - 8, rowH - 1, 2, withAlpha(color::header, static_cast<int>(140 + 110 * p)));
-        if (flash_ > 0) {
-            g.rect(x, target, w - 8, rowH - 1, withAlpha(color::white, flash_ * 20));
-            --flash_;
-        }
+    // 決定したときは、選んでいる行が白く光る
+    if (flash_ > 0 && count > 0 && cursor >= scroll && cursor < scroll + vis) {
+        g.rect(x, y + (cursor - scroll) * rowH, w - 8, rowH - 1, withAlpha(color::white, flash_ * 20));
+        --flash_;
     }
     if (count > vis) {                                  // スクロールバー
         float barH = std::max(16.0f, h * vis / count);

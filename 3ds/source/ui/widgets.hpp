@@ -59,7 +59,6 @@ public:
     void flash() { flash_ = 10; }  // 決定したときに選んでいる行を光らせる
     int visibleRows() const { return static_cast<int>(h / rowH); }
 private:
-    float animY_ = -1;             // カーソルの枠の位置 (なめらかに動かす)
     int flash_ = 0;
 };
 
