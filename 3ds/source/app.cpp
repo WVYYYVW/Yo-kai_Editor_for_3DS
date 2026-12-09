@@ -43,12 +43,8 @@ static bool loadGameData(GameData& d, yw::Game g, const std::string& lang) {
 }
 
 bool App::openSlot(int slotNo, std::string& err) {
-    // 開いた時点で、セーブ領域の全ファイルを SD にバックアップする
-    setLoadingStep("バックアップ中");
-    if (!store.backup(title, "open", lastBackup, err)) {
-        err = "バックアップに失敗したため開くのを中止しました: " + err;
-        return false;
-    }
+    // 開くだけではバックアップしない (開くたびに増えすぎるため)。セーブに書き込む直前にだけ取る (SaveStore::writeFiles)
+    lastBackup.clear();
     yw::Bytes head, game;
     char path[16];
     std::snprintf(path, sizeof path, "/game%d.yw", slotNo);
@@ -308,7 +304,6 @@ public:
                 message("開けませんでした", err);
                 return;
             }
-            message("セーブを開きました", "開く前のセーブを SD カードにバックアップしました。\n\nバックアップ先:\n" + backupWhere(the().lastBackup));
             push(makeMainMenu());
         }
     }
@@ -317,7 +312,7 @@ public:
         g.background(true);
         g.headerBar(the().title.name);
         g.panel(20, 178, 360, 36);
-        g.text("開くと自動で SD カードにバックアップします", 200, 188, 0.48f, color::ink, Center, 340);
+        g.text("保存するときに自動で SD カードにバックアップします", 200, 188, 0.48f, color::ink, Center, 340);
         g.footerHint("A:開く B:戻る", true);
     }
     void drawBottom() override {
@@ -326,8 +321,8 @@ public:
         g.headerBar("セーブデータを選ぶ", "", false);
         auto& slots = the().title.slots;
         for (size_t i = 0; i < slots.size(); ++i) {
-            char label[32];
-            std::snprintf(label, sizeof label, "セーブデータ %d  (game%d.yw)", slots[i], slots[i]);
+            char label[48];
+            std::snprintf(label, sizeof label, "セーブデータ %d", slots[i]);
             Button{30, 50.0f + i * 54, 260, 46, label}.draw(static_cast<int>(i) == cursor);
         }
     }
@@ -425,6 +420,8 @@ public:
         if (cut != std::string::npos) {
             g.text("SD:" + a.lastBackup.substr(0, cut + 1), 20, 124, 0.42f, color::ink, Left, 364);
             g.text(a.lastBackup.substr(cut + 1), 20, 142, 0.42f, color::ink, Left, 364);
+        } else {
+            g.text("まだありません (保存するときに自動で取ります)", 20, 128, 0.45f, color::ink, Left, 364);
         }
         g.footerHint("A:開く START:保存 B:タイトルへ", true);
     }
@@ -560,7 +557,7 @@ public:
         g.headerBar("バックアップ", std::to_string(lv.count) + "件");
         g.panel(8, 40, 384, 150);
         auto lines = wrap("保存場所: SD カードの " + SaveStore::backupRoot(the().title) +
-                              "\n\nセーブを開いたとき (open)、書き込む直前 (before-write)、復元の直前 (before-restore) に、"
+                              "\n\nセーブに書き込む直前 (before-write) と復元の直前 (before-restore) に、"
                               "セーブ領域のすべてのファイルを自動でコピーしています。",
                           368, 0.46f);
         for (int i = 0; i < static_cast<int>(lines.size()) && i < 8; ++i) g.text(lines[i], 16, 48 + i * 17, 0.46f, color::ink);

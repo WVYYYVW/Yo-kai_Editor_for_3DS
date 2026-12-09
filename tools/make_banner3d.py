@@ -109,7 +109,7 @@ def chara_t(t):
 
 
 def chara_r(t):
-    return quat_z(3.0 * math.sin(2 * math.pi * t / LOOP + math.pi / 2))
+    return quat_z(0.0)          # 回さない (HOME で絵が回る動きは不要とのこと)
 
 
 def title_s(t):
@@ -130,7 +130,7 @@ def star_s(phase):
 
 
 def star_r(phase):
-    return lambda t: quat_z(-360.0 * ((t / LOOP + phase) % 1.0))
+    return lambda t: quat_z(0.0)  # 回さない
 
 
 # ---- glTF を組み立てる --------------------------------------------------------------------------
@@ -211,11 +211,9 @@ def anim(node, path, fn, n):
 
 
 anim(2, 'translation', chara_t, 3)
-anim(2, 'rotation', chara_r, 4)
 anim(3, 'scale', title_s, 3)
 for k, (_, _, ph) in enumerate(STARS):
     anim(4 + k, 'scale', star_s(ph), 3)
-    anim(4 + k, 'rotation', star_r(ph), 4)
 
 gltf = {
     'asset': {'version': '2.0', 'generator': 'yw2edit3ds make_banner3d.py'},

@@ -2,7 +2,7 @@
 //
 // - ゲームカードと SD にインストール済みのタイトルから、妖怪ウォッチのセーブ (head.yw と game*.yw) を持つものを探す
 // - セーブ領域 (ARCHIVE_USER_SAVEDATA) を直接開いて読み書きする
-// - 開いたとき・書き込む直前に、セーブ領域の全ファイルを SD の
+// - 書き込む直前・復元の直前に (開くだけでは取らない)、セーブ領域の全ファイルを SD の
 //   sdmc:/3ds/YokaiEditor/backups/<タイトルID>/<日時>_<理由>/ に丸ごとコピーする
 #pragma once
 #include <3ds.h>
@@ -47,7 +47,7 @@ public:
     bool restore(const GameTitle& t, const std::string& backupDir, std::string& err);
 
     static std::string backupRoot(const GameTitle& t);
-    // 最後に成功したバックアップのフォルダ (SD の中のパス。例: /3ds/YokaiEditor/backups/<タイトル ID>/<日時>_open)
+    // 最後に成功したバックアップのフォルダ (SD の中のパス。例: /3ds/YokaiEditor/backups/<タイトル ID>/<日時>_before-write)
     std::string lastBackupDir;
     // 進み具合の知らせ (ロード画面に出す)。設定しなければ何もしない
     std::function<void(const std::string&)> onProgress;
