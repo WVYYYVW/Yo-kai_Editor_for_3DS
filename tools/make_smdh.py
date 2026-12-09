@@ -11,7 +11,7 @@ from PIL import Image
 
 TITLE = '妖怪ウォッチ セーブエディタ'
 DESCRIPTION = '妖怪ウォッチ2 のセーブを 3DS 上で編集'
-PUBLISHER = 'Yo-kai Editor for 3DS'
+PUBLISHER = 'WVYYYVW'
 
 
 def morton(x, y):

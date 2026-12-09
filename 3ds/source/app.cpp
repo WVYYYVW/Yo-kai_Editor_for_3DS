@@ -263,6 +263,7 @@ public:
         g.headerBar("妖怪ウォッチ セーブエディタ", "v1.0");
         g.text("妖怪ウォッチ", 200, 68, 1.1f, color::ink, Center);
         g.text("セーブエディタ", 200, 112, 1.1f, color::header, Center);
+        g.text("by WVYYYVW", 200, 154, 0.5f, color::inkSoft, Center);
         g.text("編集するゲームを選んでください", 200, 196, 0.55f, color::ink, Center);
         g.footerHint("A:決定 Y:探し直す START:終了", true);
     }

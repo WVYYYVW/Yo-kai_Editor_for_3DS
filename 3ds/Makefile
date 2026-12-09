@@ -24,7 +24,7 @@ ROMFS       := romfs
 
 APP_TITLE        := 妖怪ウォッチ セーブエディタ
 APP_DESCRIPTION  := 妖怪ウォッチ2 のセーブを 3DS 上で編集
-APP_AUTHOR       := Yo-kai Editor for 3DS
+APP_AUTHOR       := WVYYYVW
 APP_PRODUCT_CODE := CTR-H-YKED
 APP_UNIQUE_ID    := 0xF7E52
 APP_VERSION      := 1.0.0

@@ -1,5 +1,7 @@
 # Yo-kai Editor for 3DS
 
+作者: **WVYYYVW** ([GitHub](https://github.com/WVYYYVW))
+
 3DS の上で動く、妖怪ウォッチ2 (元祖・本家・真打) のセーブエディタです。
 ゲームのセーブを直接読み書きします。書き込む前には、セーブ領域の全ファイルを必ず SD カードにバックアップします。
 
@@ -130,6 +132,11 @@ docs/   セーブの仕様 (Yo-kai Editor 2 の解析と実セーブでの確認
   - 持っていなければ、最初の妖怪を見本にします。
   - その上で、種類、レベル 1、IV、持ち主、通し番号を設定し、妖怪の並び (セクション 0x0a) にも加えます。
 - さぼり度の値と表示の対応 (上に書いたとおり、推定です)。
+
+## クレジット
+
+- 作者: WVYYYVW
+- 元にしたエディタ: Yo-kai Editor / Yo-kai Editor 2 / Yo-kai Editor 3 / Yo-kai Editor B2 (togenyan)
 
 ## 参考
 
