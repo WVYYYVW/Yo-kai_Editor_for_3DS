@@ -43,6 +43,10 @@ struct GameSpecs {
     // 妖怪の枠を消す前に呼ぶ (並びのセクションから外す)
     std::function<void(SaveBody&, uint32_t index)> onClearYoukai;
     std::vector<ListTool> youkaiTools;
+    // 妖怪に持たせる物の一覧 (魂・そうび)。lists と同じ並びで、true の一覧に追加するときは先に持ち物を外す
+    std::vector<bool> listHeld;
+    // すべての妖怪の持ち物 (魂・そうび) を外して空にする。外した妖怪の数を返す (無いゲームでは空)
+    std::function<int(SaveBody&)> clearHeldItems;
     bool japanese = true, shinuchi = true;
 };
 

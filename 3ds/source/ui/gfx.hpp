@@ -81,4 +81,7 @@ private:
 
 Gfx& gfx();
 
+// 本体のフォントに無い文字を、似た文字に置き換える (text / textWidth は自動でこれを通す)
+std::string fontSafe(const std::string& s);
+
 }  // namespace ui

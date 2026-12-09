@@ -1,6 +1,8 @@
 #include "ui/gfx.hpp"
 
 #include <cmath>
+#include <unordered_map>
+#include <vector>
 
 namespace ui {
 
@@ -69,8 +71,99 @@ void Gfx::circle(float x, float y, float r, u32 c) { C2D_DrawCircleSolid(x, y, 0
 
 void Gfx::line(float x0, float y0, float x1, float y1, float w, u32 c) { C2D_DrawLine(x0, y0, c, x1, y1, c, w, 0.5f); }
 
-float Gfx::textWidth(const std::string& s, float size) {
-    if (s.empty()) return 0;
+// ---- 本体のフォントに無い文字の置き換え ----
+// 本体の共有フォントに無い文字は「?」などで表示されて文字化けする。
+// フォントに字形があるかを実際に調べ、無いものは似た文字 (候補を前から順に試す) に置き換える。
+namespace {
+
+bool hasGlyph(u32 cp) {
+    static std::unordered_map<u32, bool> cache;
+    auto it = cache.find(cp);
+    if (it != cache.end()) return it->second;
+    bool ok = cp < 0x80 || C2D_FontGlyphIndexFromCodePoint(nullptr, cp) != C2D_FontGetInfo(nullptr)->alterCharIndex;
+    cache.emplace(cp, ok);
+    return ok;
+}
+
+void putUtf8(std::string& out, u32 cp) {
+    if (cp < 0x80) out += static_cast<char>(cp);
+    else if (cp < 0x800) { out += static_cast<char>(0xC0 | cp >> 6); out += static_cast<char>(0x80 | (cp & 0x3F)); }
+    else if (cp < 0x10000) {
+        out += static_cast<char>(0xE0 | cp >> 12);
+        out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+        out += static_cast<char>(0x80 | (cp & 0x3F));
+    } else {
+        out += static_cast<char>(0xF0 | cp >> 18);
+        out += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
+        out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+        out += static_cast<char>(0x80 | (cp & 0x3F));
+    }
+}
+
+// 無い文字の代わり (前から順に、フォントにあるものを使う。最後の ASCII は必ずある)
+struct Subst { u32 cp; std::vector<u32> alt; const char* ascii; };
+const std::vector<Subst>& substTable() {
+    static const std::vector<Subst> t = {
+        {0x2212, {0xFF0D, 0x30FC}, "-"},       // − (マイナス)
+        {0x2010, {0x2212, 0xFF0D}, "-"},       // ‐
+        {0x2013, {0x2212, 0xFF0D}, "-"},       // –
+        {0x2014, {0x2015, 0x30FC}, "-"},       // —
+        {0x2015, {0x2014, 0x30FC}, "-"},       // ―
+        {0xFF0D, {0x2212, 0x30FC}, "-"},       // －
+        {0x301C, {0xFF5E}, "~"},               // 〜
+        {0xFF5E, {0x301C}, "~"},               // ～
+        {0x2026, {}, "..."},                   // …
+        {0x25B6, {0x25BA, 0x25B7, 0x2192}, ">"},   // ▶
+        {0x25C0, {0x25C4, 0x25C1, 0x2190}, "<"},   // ◀
+        {0x2661, {0x2665}, "<3"},              // ♡
+        {0x2665, {0x2661}, "<3"},              // ♥
+        {0x00F1, {}, "n"},                     // ñ
+        {0x30FB, {0x00B7}, "/"},               // ・
+    };
+    return t;
+}
+
+}  // namespace
+
+std::string fontSafe(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    const unsigned char* p = reinterpret_cast<const unsigned char*>(s.c_str());
+    size_t n = s.size(), i = 0;
+    bool changed = false;
+    while (i < n) {
+        u32 cp = p[i];
+        int len = cp < 0x80 ? 1 : (cp >> 5) == 6 ? 2 : (cp >> 4) == 14 ? 3 : (cp >> 3) == 30 ? 4 : 1;
+        if (len > 1 && i + len <= n) {
+            cp &= 0xFF >> (len + 1);
+            for (int k = 1; k < len; ++k) cp = cp << 6 | (p[i + k] & 0x3F);
+        } else if (len > 1) {
+            len = 1;
+        }
+        if (hasGlyph(cp)) {
+            out.append(s, i, len);
+        } else {
+            changed = true;
+            bool done = false;
+            for (const Subst& su : substTable()) {
+                if (su.cp != cp) continue;
+                for (u32 a : su.alt)
+                    if (hasGlyph(a)) { putUtf8(out, a); done = true; break; }
+                if (!done) { out += su.ascii; done = true; }
+                break;
+            }
+            // 全角英数字・記号は半角に
+            if (!done && cp >= 0xFF01 && cp <= 0xFF5E) { out += static_cast<char>(cp - 0xFEE0); done = true; }
+            if (!done) out += '?';
+        }
+        i += len;
+    }
+    return changed ? out : s;
+}
+
+float Gfx::textWidth(const std::string& str, float size) {
+    if (str.empty()) return 0;
+    std::string s = fontSafe(str);
     C2D_Text t;
     C2D_TextParse(&t, buf_, s.c_str());
     float w = 0, h = 0;
@@ -88,7 +181,7 @@ static void popChar(std::string& s) {
 
 float Gfx::text(const std::string& str, float x, float y, float size, u32 c, Align a, float maxW) {
     if (str.empty()) return 0;
-    std::string s = str;
+    std::string s = fontSafe(str);
     C2D_Text t;
     C2D_TextParse(&t, buf_, s.c_str());
     float w = 0, h = 0;
@@ -105,7 +198,7 @@ float Gfx::text(const std::string& str, float x, float y, float size, u32 c, Ali
             sx = size * kMinSquash;
             while (!s.empty()) {
                 popChar(s);
-                C2D_TextParse(&t, buf_, (s + "…").c_str());
+                C2D_TextParse(&t, buf_, fontSafe(s + "…").c_str());
                 C2D_TextGetDimensions(&t, sx, size, &w, &h);
                 if (w <= maxW) break;
             }

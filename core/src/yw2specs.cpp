@@ -211,13 +211,33 @@ void setupYw2Specs(const SaveBody& body, const GameData& d, GameSpecs& s) {
     EntrySpec equip = list("そうび", SEC_EQUIP, 0x10, 90, 0x1000, &d.equipment);
     equip.fields.insert(equip.fields.begin() + 1, num("count", "個数", 0x08, 1, 0, 99));
     equip.fields.insert(equip.fields.begin() + 2,
-                        num("count2", "個数2", 0x0C, 1, 0, 99, "意味は未確認 (装備中の数の可能性)。ふつうは 0"));
+                        num("count2", "持たせている数", 0x0C, 1, 0, 99, "この そうびを妖怪に持たせている数 (実セーブで確認)"));
     EntrySpec important = list("だいじなもの", SEC_IMPORTANT, 0x08, 180, 0x2000, &d.important);
     EntrySpec soul = list("魂", SEC_SOUL, 0x0C, 100, 0x3000, &d.soul);
     soul.fields.insert(soul.fields.begin() + 1, num("level", "レベル", 0x0A, 1, 1, 10));
     soul.fields.insert(soul.fields.begin() + 2, num("exp", "経験値", 0x08, 2, 0, 0xFFFF));
     s.lists = {items, equip, important, soul};
     s.listBase = {0x0000, 0x1000, 0x2000, 0x3000};
+    s.listHeld = {false, true, false, true};
+    // 持ち物: 妖怪の +0x20 と +0x24 に、持たせた そうび・魂 のキー (番号1 | 番号2 << 16) が入る。
+    // そうびの +0x0C は持たせている数、魂の +0x0B は持たせているかどうか (実セーブで確認)
+    s.clearHeldItems = [](SaveBody& b) {
+        int n = 0;
+        const Section* y = b.find(SEC_YOUKAI);
+        if (!y) return 0;
+        for (uint32_t i = 0; i < y->size / 0x5C; ++i) {
+            uint32_t o = i * 0x5C;
+            if (!b.read(SEC_YOUKAI, o + 4, 4)) continue;
+            if (b.read(SEC_YOUKAI, o + 0x20, 4) || b.read(SEC_YOUKAI, o + 0x24, 4)) ++n;
+            b.write(SEC_YOUKAI, o + 0x20, 4, 0);
+            b.write(SEC_YOUKAI, o + 0x24, 4, 0);
+        }
+        if (const Section* e = b.find(SEC_EQUIP))
+            for (uint32_t o = 0; o + 0x10 <= e->size; o += 0x10) b.write(SEC_EQUIP, o + 0x0C, 1, 0);
+        if (const Section* so = b.find(SEC_SOUL))
+            for (uint32_t o = 0; o + 0x0C <= so->size; o += 0x0C) b.write(SEC_SOUL, o + 0x0B, 1, 0);
+        return n;
+    };
 
     // ---- プレイヤー (お金・ガシャ) ----
     EntrySpec money;
