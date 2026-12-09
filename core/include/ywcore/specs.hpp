@@ -17,6 +17,11 @@ struct GameData {
     // 妖怪ウォッチ3 だけの表 (無いゲームでは空のまま)
     DataTable hackslash, bustersEquipment, bustersTreasure, map;
     DataTable bustersItem;   // バスターズのアイテムボックス・ポーチで選べるもの = hackslash + busters_equipment
+    // 妖怪ウォッチバスターズだけの表 (data/ywb。無いゲームでは空のまま)
+    DataTable technic, aura;
+    DataTable battleEquip;   // バトル・そうびの一覧で選べるもの = battle + equipment
+    DataTable techDefault;   // 妖怪 ID → わざの初期値 (name に "わざ1 わざ2 わざ3" の ID)
+    bool busters = false;    // バスターズの表を読んだ
     // name → TSV の中身 を返す関数で読み込む (3DS では romfs、PC ではファイル)
     bool load(const std::function<std::string(const std::string& name)>& readTsv);
 };
@@ -54,6 +59,9 @@ struct GameSpecs {
 void setupYw2Specs(const SaveBody& body, const GameData& d, GameSpecs& s);
 // 妖怪ウォッチ3 の定義を作る (docs/spec_yw3_tabs.md)。条件は setupYw2Specs と同じ
 void setupYw3Specs(const SaveBody& body, const GameData& d, GameSpecs& s);
+// 妖怪ウォッチバスターズ (赤猫団・白犬隊・月兎組) の定義を作る (Yo-kai Editor Getto の解析と実セーブで確認)。
+// 月兎組のアップデートの前と後で一覧の大きさが違うので、枠の数はセーブのセクションの大きさから決める
+void setupYwbSpecs(const SaveBody& body, const GameData& d, GameSpecs& s);
 // 一覧の自動付番 (ID が 0 でない枠に、番号1 = base + k、番号2 = k + 1)。振り直した数を返す
 int autoNumber(SaveBody& b, const EntrySpec& s, uint16_t base);
 

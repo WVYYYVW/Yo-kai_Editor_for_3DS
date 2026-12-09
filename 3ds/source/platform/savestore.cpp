@@ -16,6 +16,8 @@ const std::vector<KnownTitle>& knownTitles() {
         {0x000400000012F900ULL, "妖怪ウォッチ2 元祖", yw::Game::YW2},
         {0x0004000000155100ULL, "妖怪ウォッチ2 真打", yw::Game::YW2},
         {0x00040000001AF400ULL, "妖怪ウォッチ3 スキヤキ", yw::Game::YW3},
+        {0x000400000016C600ULL, "妖怪ウォッチバスターズ 白犬隊", yw::Game::YWB},
+        {0x000400000016C700ULL, "妖怪ウォッチバスターズ 赤猫団", yw::Game::YWB},
     };
     return t;
 }
@@ -68,9 +70,21 @@ void SaveStore::exit() {
     if (amReady_) amExit();
 }
 
+static Result openExtdata(uint32_t extdataId, FS_Archive& arch) {
+    const u32 path[3] = {MEDIATYPE_SD, extdataId, 0};
+    return FSUSER_OpenArchive(&arch, ARCHIVE_EXTDATA, FS_Path{PATH_BINARY, sizeof path, path});
+}
+
 Result SaveStore::openSave(const GameTitle& t, FS_Archive& arch) {
+    if (t.extdata) return openExtdata(t.extdataId, arch);
     const u32 path[3] = {static_cast<u32>(t.media), static_cast<u32>(t.titleId), static_cast<u32>(t.titleId >> 32)};
     return FSUSER_OpenArchive(&arch, ARCHIVE_USER_SAVEDATA, FS_Path{PATH_BINARY, sizeof path, path});
+}
+
+// セーブ領域の確定。追加データにはコミットが無い (書き込みはその場で確定する)
+static Result commitSave(const GameTitle& t, FS_Archive arch) {
+    if (t.extdata) return 0;
+    return FSUSER_ControlArchive(arch, ARCHIVE_ACTION_COMMIT_SAVE_DATA, nullptr, 0, nullptr, 0);
 }
 
 // ---- タイトルの検出 -----------------------------------------------------------------
@@ -138,6 +152,43 @@ std::vector<GameTitle> SaveStore::scan(std::string& log) {
             if (fileExists(arch, p)) t.slots.push_back(i);
         }
         FSUSER_CloseArchive(arch);
+        // 追加データ (バスターズ 月兎組): ID は固有 ID (タイトル ID の 8〜27 ビット)。"yw" で始まるフォルダに head.yw と game*.yw
+        uint32_t extId = static_cast<uint32_t>(id >> 8) & 0xFFFFF;
+        FS_Archive ext;
+        if (media == MEDIATYPE_SD || media == MEDIATYPE_GAME_CARD) {
+            if (R_SUCCEEDED(openExtdata(extId, ext))) {
+                Handle d;
+                if (R_SUCCEEDED(FSUSER_OpenDirectory(&d, ext, fsMakePath(PATH_ASCII, "/")))) {
+                    FS_DirectoryEntry e;
+                    u32 n = 0;
+                    while (R_SUCCEEDED(FSDIR_Read(d, &n, 1, &e)) && n == 1) {
+                        if (!(e.attributes & FS_ATTRIBUTE_DIRECTORY)) continue;
+                        std::string dn = utf16ToUtf8(e.name, 0x106);
+                        if (dn.compare(0, 2, "yw") != 0) continue;
+                        GameTitle x;
+                        x.titleId = id;
+                        x.media = media;
+                        x.extdata = true;
+                        x.extdataId = extId;
+                        x.dir = "/" + dn;
+                        x.game = yw::Game::YWB;
+                        for (int i = 1; i <= 3; ++i) {
+                            char p[64];
+                            std::snprintf(p, sizeof p, "%s/game%d.yw", x.dir.c_str(), i);
+                            if (fileExists(ext, p)) x.slots.push_back(i);
+                        }
+                        if (!fileExists(ext, (x.dir + "/head.yw").c_str()) || x.slots.empty()) continue;
+                        x.name = readTitleName(id, media);
+                        if (x.name.empty()) x.name = "妖怪ウォッチバスターズ";
+                        x.name += " (追加データ " + dn + ")";
+                        found.push_back(x);
+                        log += x.name + "\n";
+                    }
+                    FSDIR_Close(d);
+                }
+                FSUSER_CloseArchive(ext);
+            }
+        }
         if (!hasHead || t.slots.empty()) continue;            // 妖怪ウォッチのセーブではない
 
         t.name = readTitleName(id, media);
@@ -188,7 +239,7 @@ static bool writeAll(FS_Archive arch, const FS_Path& path, const yw::Bytes& data
 bool SaveStore::readFile(const GameTitle& t, const std::string& path, yw::Bytes& out) {
     FS_Archive arch;
     if (R_FAILED(openSave(t, arch))) return false;
-    bool ok = readAll(arch, fsMakePath(PATH_ASCII, path.c_str()), out);
+    bool ok = readAll(arch, fsMakePath(PATH_ASCII, (t.dir + path).c_str()), out);
     FSUSER_CloseArchive(arch);
     return ok;
 }
@@ -202,7 +253,8 @@ bool SaveStore::writeFiles(const GameTitle& t, const std::vector<std::pair<std::
     FS_Archive arch;
     if (R_FAILED(openSave(t, arch))) { err = "セーブ領域を開けません"; return false; }
     bool ok = true;
-    for (auto& [path, data] : files) {
+    for (auto& [name, data] : files) {
+        std::string path = t.dir + name;
         // セーブ領域のファイルは作成時の大きさから変えられないので、大きさが同じことを確かめる
         yw::Bytes current;
         if (!readAll(arch, fsMakePath(PATH_ASCII, path.c_str()), current) || current.size() != data.size()) {
@@ -216,7 +268,7 @@ bool SaveStore::writeFiles(const GameTitle& t, const std::vector<std::pair<std::
             break;
         }
     }
-    if (ok && R_FAILED(FSUSER_ControlArchive(arch, ARCHIVE_ACTION_COMMIT_SAVE_DATA, nullptr, 0, nullptr, 0))) {
+    if (ok && R_FAILED(commitSave(t, arch))) {
         err = "セーブ領域の確定 (コミット) に失敗しました";
         ok = false;
     }
@@ -230,6 +282,8 @@ bool SaveStore::writeFiles(const GameTitle& t, const std::vector<std::pair<std::
 std::string SaveStore::backupRoot(const GameTitle& t) {
     char buf[96];
     std::snprintf(buf, sizeof buf, "/3ds/YokaiEditor/backups/%016llX", static_cast<unsigned long long>(t.titleId));
+    // 追加データは、セーブ領域とは別のフォルダに分ける ("<タイトル ID>_extdata/yw-b_ca")
+    if (t.extdata) return std::string(buf) + "_extdata" + t.dir;
     return buf;
 }
 
@@ -282,7 +336,8 @@ bool SaveStore::backup(const GameTitle& t, const char* reason, std::string& outD
     FS_Archive arch;
     if (R_FAILED(openSave(t, arch))) { err = "セーブ領域を開けません"; return false; }
     int count = 0;
-    bool ok = copyTree(arch, u"/", sdmc_, outDir, count, err, onProgress);
+    // 追加データは、そのセーブのフォルダだけを取る
+    bool ok = copyTree(arch, t.extdata ? utf8ToUtf16(t.dir) : std::u16string(u"/"), sdmc_, outDir, count, err, onProgress);
     FSUSER_CloseArchive(arch);
     if (ok && count == 0) { err = "セーブ領域にファイルがありません"; ok = false; }
     if (ok) lastBackupDir = outDir;
@@ -344,8 +399,8 @@ bool SaveStore::restore(const GameTitle& t, const std::string& backupDir, std::s
     }
     FS_Archive arch;
     if (R_FAILED(openSave(t, arch))) { err = "セーブ領域を開けません"; return false; }
-    bool ok = restoreTree(sdmc_, backupDir, arch, u"/", err);
-    if (ok && R_FAILED(FSUSER_ControlArchive(arch, ARCHIVE_ACTION_COMMIT_SAVE_DATA, nullptr, 0, nullptr, 0))) {
+    bool ok = restoreTree(sdmc_, backupDir, arch, t.extdata ? utf8ToUtf16(t.dir) : std::u16string(u"/"), err);
+    if (ok && R_FAILED(commitSave(t, arch))) {
         err = "セーブ領域の確定 (コミット) に失敗しました";
         ok = false;
     }

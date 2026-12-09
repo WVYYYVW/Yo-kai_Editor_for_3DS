@@ -36,13 +36,14 @@ static std::string readText(const std::string& path) {
 static bool setup(const yw::SaveFile& sf, const std::string& romfs, yw::GameData& d, yw::GameSpecs& s) {
     Bytes t = readFile((romfs + "/data/sjis.bin").c_str());
     if (!yw::setSjisTable(t)) { std::fprintf(stderr, "sjis.bin を読めません\n"); return false; }
-    bool yw3 = sf.body.game == yw::Game::YW3;
-    std::string dir = romfs + (yw3 ? "/data/yw3/" : "/data/yw2/");
+    bool yw3 = sf.body.game == yw::Game::YW3, ywb = sf.body.game == yw::Game::YWB;
+    std::string dir = romfs + (yw3 ? "/data/yw3/" : ywb ? "/data/ywb/" : "/data/yw2/");
     if (!d.load([&](const std::string& n) { return readText(dir + n + ".ja.tsv"); })) {
         std::fprintf(stderr, "データ表を読めません\n");
         return false;
     }
     if (yw3) yw::setupYw3Specs(sf.body, d, s);
+    else if (ywb) yw::setupYwbSpecs(sf.body, d, s);
     else yw::setupYw2Specs(sf.body, d, s);
     return true;
 }
@@ -137,23 +138,27 @@ int main(int argc, char** argv) {
         // ---- selftest ----
         if (argc < 6) return 2;
         int ng = 0;
-        auto setPlayer = [&](yw::EntrySpec& s, const char* key, long long v) {
+        auto setPlayer = [&](yw::EntrySpec& s, const std::string& key, long long v) {
             Bytes e = yw::readEntry(b, s, 0);
             yw::writeField(e, *field(s, key), v);
             yw::writeEntry(b, s, 0, e);
         };
-        setPlayer(sp.player, "money", 123456);
-        setPlayer(sp.playerExtra[0], "gasha", 7);
+        // プレイヤーの最初の項目 (お金 / 鬼玉) と、その次の情報の最初の項目 (ガシャ) を変える
+        const std::string pKey = sp.player.fields[0].key, xKey = sp.playerExtra[0].fields[0].key;
+        setPlayer(sp.player, pKey, 123456);
+        setPlayer(sp.playerExtra[0], xKey, 7);
         int beforeYoukai = used(b, sp.youkai);
         uint32_t newId = d.youkai.entries()[10].id;
         int idx = -1;
         std::string err;
         ng += check(sp.addYoukai(b, newId, idx, err), "妖怪を追加");
         Bytes e = yw::readEntry(b, sp.youkai, idx);
+        // ゲームに無い項目 (バスターズのさぼり度など) は飛ばす
+        auto has = [&](const char* key) { return field(sp.youkai, key) != nullptr; };
         yw::writeText(e, *field(sp.youkai, "nickname"), "テストまる");
-        yw::writeField(e, *field(sp.youkai, "loaf"), 0);
-        yw::writeField(e, *field(sp.youkai, "ai"), 3);
-        yw::writeField(e, *field(sp.youkai, "sc0"), -5);
+        if (has("loaf")) yw::writeField(e, *field(sp.youkai, "loaf"), 0);
+        if (has("ai")) yw::writeField(e, *field(sp.youkai, "ai"), 3);
+        if (has("sc0")) yw::writeField(e, *field(sp.youkai, "sc0"), -5);
         yw::writeField(e, *field(sp.youkai, "level"), 42);
         yw::writeEntry(b, sp.youkai, idx, e);
         // 空きのある、個数のある一覧 (妖怪ウォッチ3 の実セーブはどうぐが 620 個全部うまっている)
@@ -178,15 +183,15 @@ int main(int argc, char** argv) {
         ng += check(r.body.serialize(true) == sf.body.serialize(true) && r.save() == out,
                     "書き込み前の確認 (新方式: ゲームと同じ並びで比べる / 暗号化し直しても同じ)");
         yw::SaveBody& rb = r.body;
-        auto getPlayer = [&](const yw::EntrySpec& s, const char* key) { return yw::readField(yw::readEntry(rb, s, 0), *field(s, key)); };
-        ng += check(getPlayer(sp.player, "money") == 123456, "お金 = 123456");
-        ng += check(getPlayer(sp.playerExtra[0], "gasha") == 7, "ガシャ = 7");
+        auto getPlayer = [&](const yw::EntrySpec& s, const std::string& key) { return yw::readField(yw::readEntry(rb, s, 0), *field(s, key)); };
+        ng += check(getPlayer(sp.player, pKey) == 123456, (sp.player.fields[0].label + " = 123456").c_str());
+        ng += check(getPlayer(sp.playerExtra[0], xKey) == 7, (sp.playerExtra[0].fields[0].label + " = 7").c_str());
         ng += check(used(rb, sp.youkai) == beforeYoukai + 1, "妖怪が 1 体増えた");
         Bytes re = yw::readEntry(rb, sp.youkai, idx);
         ng += check(yw::readText(re, *field(sp.youkai, "nickname")) == "テストまる", "ニックネーム (Shift_JIS) が読み戻せる");
-        ng += check(yw::formatField(re, *field(sp.youkai, "loaf")) == "超まじめ", "さぼり度 = 超まじめ");
-        ng += check(yw::readField(re, *field(sp.youkai, "ai")) == 3, "せいかく = 3");
-        ng += check(yw::readField(re, *field(sp.youkai, "sc0")) == -5, "スポーツクラブ HP = -5 (符号つき)");
+        if (has("loaf")) ng += check(yw::formatField(re, *field(sp.youkai, "loaf")) == "超まじめ", "さぼり度 = 超まじめ");
+        if (has("ai")) ng += check(yw::readField(re, *field(sp.youkai, "ai")) == 3, "せいかく = 3");
+        if (has("sc0")) ng += check(yw::readField(re, *field(sp.youkai, "sc0")) == -5, "スポーツクラブ HP = -5 (符号つき)");
         ng += check(yw::readField(re, *field(sp.youkai, "level")) == 42, "レベル = 42");
         ng += check(yw::readField(re, *field(sp.youkai, "id")) == newId, "妖怪の種類");
         uint32_t ord = static_cast<uint32_t>(yw::readField(re, *field(sp.youkai, "num1")) |
@@ -218,7 +223,8 @@ int main(int argc, char** argv) {
             if (yw::entryIsEmpty(sp.youkai, x)) continue;
             if (!d.youkai.byId(static_cast<uint32_t>(yw::readField(x, *field(sp.youkai, "id"))))) continue;
             const uint8_t* iv = &x[field(sp.youkai, "iv0")->offset];
-            if ((iv[0] & 1) || iv[0] / 2 + iv[1] + iv[2] + iv[3] + iv[4] != 40) ivOk = false;
+            int sum = iv[0] / 2 + iv[1] + iv[2] + iv[3] + (field(sp.youkai, "iv4") ? iv[4] : 0);   // バスターズは IV が 4 つ
+            if ((iv[0] & 1) || sum != 40) ivOk = false;
         }
         ng += check(ivOk, "IVを修正 のあと全員の IV が条件を満たす");
         writeFile(argv[5], out);

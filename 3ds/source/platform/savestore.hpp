@@ -22,6 +22,10 @@ struct GameTitle {
     std::string name;            // SMDH の名前 (取れなければ既知の名前かタイトル ID)
     yw::Game game = yw::Game::YW2;
     std::vector<int> slots;      // game1.yw … が存在する番号
+    // 追加データ (extdata) の中のセーブ (バスターズ 月兎組)。dir はその中のフォルダ ("/yw-b_ca" など)
+    bool extdata = false;
+    uint32_t extdataId = 0;
+    std::string dir;
 };
 
 // 既知のタイトル ID (確認済みのもののみ)。それ以外も、セーブの中身から妖怪ウォッチと判断できれば一覧に出す

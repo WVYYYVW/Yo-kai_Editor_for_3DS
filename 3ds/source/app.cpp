@@ -35,7 +35,7 @@ static std::string readRomfs(const std::string& path) {
 }
 
 static bool loadGameData(GameData& d, yw::Game g, const std::string& lang) {
-    std::string dir = g == yw::Game::YW2 ? "romfs:/data/yw2/" : "romfs:/data/yw3/";
+    std::string dir = g == yw::Game::YW2 ? "romfs:/data/yw2/" : g == yw::Game::YWB ? "romfs:/data/ywb/" : "romfs:/data/yw3/";
     d = GameData{};
     if (!yw::hasSjisTable()) {
         std::string t = readRomfs("romfs:/data/sjis.bin");
@@ -71,6 +71,7 @@ bool App::openSlot(int slotNo, std::string& err) {
         return false;
     }
     if (save.body.game == yw::Game::YW3) yw::setupYw3Specs(save.body, data, specs);
+    else if (save.body.game == yw::Game::YWB) yw::setupYwbSpecs(save.body, data, specs);
     else yw::setupYw2Specs(save.body, data, specs);
     return true;
 }
@@ -279,7 +280,8 @@ struct GuidePage { const char* title; const char* body; };
 const GuidePage kGuidePages[] = {
     {"ようこそ",
      "妖怪ウォッチのセーブを、3DS の上で直接編集するアプリです。\n"
-     "妖怪ウォッチ2 (元祖・本家・真打) と 妖怪ウォッチ3 に対応しています。\n\n"
+     "妖怪ウォッチ2 (元祖・本家・真打)・妖怪ウォッチ3・\n"
+     "妖怪ウォッチバスターズ (赤猫団・白犬隊・月兎組) に対応しています。\n\n"
      "はじめに、使い方を簡単に説明します。\n"
      "あとから タイトル画面の「使い方」(X) で、いつでも見られます。"},
     {"ゲームとセーブデータを選ぶ",

@@ -13,7 +13,8 @@
 
 namespace yw {
 
-enum class Game { YW2, YW3 };
+// YWB = 妖怪ウォッチバスターズ (赤猫団・白犬隊。月兎組のアップデート後は追加データの中のセーブ)
+enum class Game { YW2, YW3, YWB };
 
 struct Section {
     uint32_t id = 0;
@@ -60,7 +61,7 @@ private:
 class SaveFile {
 public:
     // game*.yw と head.yw (無ければ空) から開く。g の鍵を先に試し、合わなければもう一方のゲームの鍵も試す。
-    // 開けたゲームの種類は body.game に入る (妖怪ウォッチ2 か 3 か)
+    // 開けたゲームの種類は body.game に入る (妖怪ウォッチ2・3・バスターズ)
     LoadError load(const Bytes& game, const Bytes& head, Game g = Game::YW2);
     // Yo-kai Editor 2 の「復号済みファイル」(.ywd) から開く
     LoadError loadDecrypted(const Bytes& ywd, Game g = Game::YW2);

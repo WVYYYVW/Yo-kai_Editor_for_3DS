@@ -133,12 +133,23 @@ static const uint8_t kYW2Order[16] = {0x01, 0x03, 0x0b, 0x0f, 0x10, 0x11, 0x02, 
 // 妖怪ウォッチ3 の既定の順 (Editor 3: .rdata 0x45cc6c の 22 バイト)。docs/spec_yw3_save.md §5.3
 static const uint8_t kYW3Order[22] = {1, 3, 11, 15, 17, 2, 23, 24, 35, 7, 8, 29, 12, 13, 14, 18, 20, 21, 32, 33, 34, 41};
 
+// バスターズ: セクション 0xF3 の中は 1, 3, 7 の後に、この 8 つを混ぜた順で並ぶ (yw_save の gamefix/busters.py)
+static const uint8_t kYWBOrder[8] = {0x0B, 0x0E, 0x02, 0x08, 0x0D, 0x12, 0x0F, 0x0C};
+
 void SaveBody::reorder(std::vector<Section*>& order) const {
     // ゲームと同じく、セクション 1 と 7 (見出し・末尾込み) の CRC32 を種にした乱数で並びを混ぜる
     Xorshift r1(crc32(withHeaderFooter(0x01)));
     Xorshift r7(crc32(withHeaderFooter(0x07)));
     std::vector<uint8_t> ids;
-    if (game == Game::YW2) {
+    if (game == Game::YWB) {
+        // セクション 1, 3, 7 の CRC32 を種にした乱数で、順に 3 回混ぜる。ゲームはこの順でないと読まない
+        Xorshift r3(crc32(withHeaderFooter(0x03)));
+        ids = {0x01, 0x03, 0x07};
+        std::vector<uint8_t> st(kYWBOrder, kYWBOrder + 8);
+        for (Xorshift* r : {&r1, &r3, &r7})
+            for (uint32_t i = 7; i > 0; --i) std::swap(st[r->next(i + 1)], st[i]);
+        ids.insert(ids.end(), st.begin(), st.end());
+    } else if (game == Game::YW2) {
         ids.assign(kYW2Order, kYW2Order + 16);
         for (uint32_t i = 5; i > 0; --i) std::swap(ids[r1.next(i + 1) + 1], ids[i + 1]);
         for (uint32_t i = 6; i > 0; --i) std::swap(ids[r7.next(i + 1) + 8], ids[i + 8]);
@@ -210,6 +221,25 @@ static std::array<uint8_t, 16> yw3Key(const Bytes& h, int index) {
     return k;
 }
 
+// バスターズの鍵 (yw_save: ywb_proc を元に、実際のセーブで確かめたもの)。
+// 復号した head.yw の、スロット index (1〜3) の要約 (0x39C8 + 0x78 × (index - 1)) から作る。
+// game1.yw はスロット 1、game2.yw はスロット 2 … の要約を使う (yw_save は「今のスロット」0x10 だけを使うので、
+// 他のスロットを開けない)。月兎組 (getto) では、要約の先頭の値の 0x4000 が立っていれば種を反転する
+static std::array<uint8_t, 16> ywbKey(const Bytes& h, int index, bool getto) {
+    auto u32at = [&](size_t o) -> uint32_t { return o + 4 <= h.size() ? rd32(h.data() + o) : 0; };
+    auto sub = [&](uint32_t r1) -> uint32_t {
+        size_t pos = static_cast<size_t>(index - 1) * 0x78 + 0x39C8;
+        return u32at(pos + r1 * 4 + 0x18);
+    };
+    uint32_t seed = u32at(0x0C) ^ sub(0x0C);
+    if (getto && (sub(0) & 0x4000)) seed = ~seed;
+    Xorshift rng(seed);
+    for (uint32_t i = sub(0x0A) & 0xFF; i > 0; --i) rng.next();     // YWCipher の表を作る分だけ進める
+    std::array<uint8_t, 16> k;
+    for (auto& b : k) b = static_cast<uint8_t>(rng.next(0x100));
+    return k;
+}
+
 LoadError SaveFile::load(const Bytes& game, const Bytes& head, Game g) {
     if (game.size() < 32 + 8) return LoadError::Decrypt;
     std::memcpy(nonce_, game.data(), 12);
@@ -218,7 +248,7 @@ LoadError SaveFile::load(const Bytes& game, const Bytes& head, Game g) {
     // 試す鍵の候補 (鍵, どのゲームの鍵か)。MAC が合った鍵でゲームの種類も決まる。
     // 指定されたゲームの鍵を先に試す
     struct Cand { std::array<uint8_t, 16> key; Game game; bool fixed; };
-    std::vector<Cand> yw2, yw3;
+    std::vector<Cand> yw2, yw3, ywb;
     std::array<uint8_t, 16> k;
     std::memcpy(k.data(), kYW2FixedKey, 16);
     yw2.push_back({k, Game::YW2, true});
@@ -233,9 +263,18 @@ LoadError SaveFile::load(const Bytes& game, const Bytes& head, Game g) {
         }
         yw3.push_back({yw3Key(*h, 1), Game::YW3, false});
         yw3.push_back({yw3Key(*h, 2), Game::YW3, false});
+        for (int i = 1; i <= 3; ++i) {
+            ywb.push_back({ywbKey(*h, i, true), Game::YWB, false});
+            auto plain = ywbKey(*h, i, false);
+            if (plain != ywb.back().key) ywb.push_back({plain, Game::YWB, false});
+        }
     }
-    std::vector<Cand> keys = g == Game::YW3 ? yw3 : yw2;
-    for (auto& c : (g == Game::YW3 ? yw2 : yw3)) keys.push_back(c);
+    // 指定されたゲームの鍵を先に、残りをその後に試す
+    std::vector<Cand> keys;
+    for (auto* list : {&yw2, &yw3, &ywb})
+        if (!list->empty() && list->front().game == g) keys.insert(keys.end(), list->begin(), list->end());
+    for (auto* list : {&yw2, &yw3, &ywb})
+        if (list->empty() || list->front().game != g) keys.insert(keys.end(), list->begin(), list->end());
 
     std::optional<Bytes> first;
     Game found = g;

@@ -369,6 +369,34 @@ void setupYw2Specs(const SaveBody& body, const GameData& d, GameSpecs& s) {
 
 bool GameData::load(const std::function<std::string(const std::string&)>& readTsv) {
     auto L = [&](DataTable& t, const char* name) { return t.loadTsv(readTsv(name)); };
+    auto join = [](std::string a, const std::string& b) {
+        if (!a.empty() && a.back() != '\n') a += '\n';
+        return a + b;
+    };
+    // 妖怪ウォッチバスターズ (わざの表があるのはバスターズだけ)
+    std::string tech = readTsv("technic");
+    if (!tech.empty()) {
+        busters = true;
+        bool ok = L(youkai, "youkai") & technic.loadTsv(tech) & L(soul, "soul") & L(consume, "consume") &
+                  L(equipment, "equipment") & L(important, "important") & L(aura, "aura");
+        ok &= item.loadTsv(join(readTsv("consume"), readTsv("element")));          // どうぐ・そざい
+        ok &= battleEquip.loadTsv(join(readTsv("battle"), readTsv("equipment")));  // バトル・そうび
+        techDefault.loadTsv(readTsv("techdefault"));
+        // 図鑑の一覧 (図鑑番号の順。妖怪の表の index が図鑑番号)
+        std::vector<const DataEntry*> rows;
+        for (auto& e : youkai.entries())
+            if (e.index > 0) rows.push_back(&e);
+        std::stable_sort(rows.begin(), rows.end(), [](const DataEntry* a, const DataEntry* b) { return a->index < b->index; });
+        std::string num;
+        int last = 0;
+        for (const DataEntry* e : rows) {
+            if (e->index == last) continue;       // 同じ番号が 2 つあれば最初のもの
+            last = e->index;
+            num += "\t" + std::to_string(e->index) + "\t" + e->name + "\n";
+        }
+        ok &= youkaiNum.loadTsv(num);
+        return ok;
+    }
     bool ok = L(youkai, "youkai") & L(youkaiNum, "youkaiNum") & L(soul, "soul") & L(consume, "consume") &
               L(equipment, "equipment") & L(important, "important") & L(creature, "creature") & L(ai, "ai");
     // どうぐ一覧の選択肢: Editor 2 と同じく いきもの → どうぐ の順
