@@ -14,6 +14,9 @@ namespace {
 
 constexpr uint32_t SEC_YOUKAI = 0x07, SEC_YOUKAI_ORDER = 0x0a, SEC_ITEMS = 0x04, SEC_EQUIP = 0x05,
                    SEC_IMPORTANT = 0x06, SEC_SOUL = 0x13, SEC_MEDAL = 0x01, SEC_MONEY = 0x09, SEC_MYID = 0x14;
+// 入手の通し番号: 妖怪の枠の +0x52 (u16)。最後に配った番号はセクション 9 の +0x12 (u16)。
+// 実セーブ 20 個で、どの妖怪の番号もこれ以下で、いちばん新しい妖怪の番号がここと同じか 1 小さい (逃がした分)
+constexpr uint32_t Y_GOT = 0x52, GOT_LAST = 0x12;
 
 FieldDef num(const char* key, const char* label, uint32_t off, int width, long long mn, long long mx,
              const char* help = "", bool isSigned = false) {
@@ -268,7 +271,7 @@ void setupYw2Specs(const SaveBody& body, const GameData& d, GameSpecs& s) {
         const EntrySpec& ys = self->youkai;
         int idx = firstEmpty(b, ys);
         if (idx < 0) { err = "妖怪の枠 (406) がいっぱいです。"; return false; }
-        uint16_t maxN1 = 0, maxN2 = 0;
+        uint16_t maxN1 = 0, maxN2 = 0, maxGot = 0;
         std::vector<bool> n1used(0x10000, false);
         for (uint32_t i = 0; i < ys.count; ++i) {
             Bytes e = readEntry(b, ys, i);
@@ -276,6 +279,7 @@ void setupYw2Specs(const SaveBody& body, const GameData& d, GameSpecs& s) {
             n1used[rd16(e, 0)] = true;
             maxN1 = std::max(maxN1, rd16(e, 0));
             maxN2 = std::max(maxN2, rd16(e, 2));
+            maxGot = std::max(maxGot, rd16(e, Y_GOT));
         }
         // ゲーム (と Editor 2) が作る新しい妖怪と同じく、0 から作る。
         // 以前はほかの妖怪を見本に写していたが、意味の分からない部分 (0x28〜0x33、0x38、0x50〜0x5B。
@@ -287,6 +291,10 @@ void setupYw2Specs(const SaveBody& body, const GameData& d, GameSpecs& s) {
         e[0x40] = 16; e[0x41] = e[0x42] = e[0x43] = e[0x44] = 8;
         e[0x54] = static_cast<uint8_t>(2 << 4 | 7);          // すなお・せいかく 7
         wr32(e, 0x3C, static_cast<uint32_t>(b.read(SEC_MYID, 0, 4)));   // 持ち主 = 自分
+        // 入手の通し番号: ゲームの「新しい順」で一番上に来るように、いちばん新しい番号にし、最後に配った番号も進める
+        uint16_t got = static_cast<uint16_t>(std::max<uint32_t>(b.read(SEC_MONEY, GOT_LAST, 2), maxGot) + 1);
+        wr16(e, Y_GOT, got);
+        b.write(SEC_MONEY, GOT_LAST, 2, got);
         // 大辞典: ゲームでともだちになったときと同じく「ともだち」にする
         if (const DataEntry* de = data->youkai.byId(id))
             if (de->index > 0 && self->setMedallium) self->setMedallium(b, de->index, true, true);

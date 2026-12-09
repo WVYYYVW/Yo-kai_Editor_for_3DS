@@ -20,6 +20,8 @@ namespace {
 constexpr uint32_t SEC_INFO1 = 0x01, SEC_ITEMS = 0x04, SEC_EQUIP = 0x05, SEC_IMPORTANT = 0x06, SEC_YOUKAI = 0x07,
                    SEC_INFO2 = 0x09, SEC_YOUKAI_ORDER = 0x0a, SEC_SOUL = 0x11, SEC_AURA = 0x13;
 constexpr uint32_t Y_SIZE = 0x48;
+// 最後に配った入手の通し番号 (セクション 9 の +0x08、u32)。妖怪の枠の +0x40 (Y_UNK1) がその妖怪の番号
+constexpr uint32_t GOT_LAST = 0x08;
 // 妖怪の枠の中の位置
 constexpr uint32_t Y_NICK = 0x08, Y_EQUIP = 0x20, Y_SOUL = 0x24, Y_TECH = 0x28, Y_EXP = 0x34, Y_OWNER = 0x38, Y_IV = 0x3C,
                    Y_UNK1 = 0x40, Y_UNK2 = 0x42, Y_FLAGS = 0x44, Y_LEVEL = 0x45;
@@ -151,7 +153,8 @@ void setupYwbSpecs(const SaveBody& body, const GameData& d, GameSpecs& s) {
     y.fields.push_back(flag("new", "NEW!", Y_FLAGS, 2, "一覧で「NEW」と出る印"));
     y.fields.push_back(num("owner", "持ち主 ID", Y_OWNER, 4, 0, 0xFFFFFFFFll,
                            "最初の持ち主のプレイヤー ID。自分の ID と違うと「もらった妖怪」扱いになります"));
-    y.fields.push_back(num("unk1", "不明1", Y_UNK1, 2, 0, 0xFFFF, kUnknownHelp));
+    y.fields.push_back(num("unk1", "入手番号", Y_UNK1, 2, 0, 0xFFFF,
+                           "手に入れた順の通し番号 (大きいほど新しい)。ふつうは変えないでください"));
     y.fields.push_back(num("unk2", "不明2", Y_UNK2, 2, 0, 0xFFFF, kUnknownHelp));
     y.fields.push_back(advanced(num("num1", "番号1", 0x00, 2, 0, 0xFFFF)));
     y.fields.push_back(advanced(num("num2", "番号2", 0x02, 2, 0, 0xFFFF)));
@@ -270,7 +273,11 @@ void setupYwbSpecs(const SaveBody& body, const GameData& d, GameSpecs& s) {
         e[Y_IV] = 20; e[Y_IV + 1] = e[Y_IV + 2] = e[Y_IV + 3] = 10;     // HP÷2 + 10 × 3 = 40
         e[Y_FLAGS] = 1 << 2;                                             // NEW
         wr32(e, Y_OWNER, myId);
-        wr16(e, Y_UNK1, static_cast<uint16_t>(maxU1 + 1));               // 実セーブでは妖怪ごとに違う通し番号
+        // 入手の通し番号: ゲームの「新しい順」で一番上に来るように、いちばん新しい番号にし、
+        // 最後に配った番号 (セクション 9 の +0x08) も進める
+        uint32_t got = std::max<uint32_t>(b.read(SEC_INFO2, GOT_LAST, 4), maxU1) + 1;
+        wr16(e, Y_UNK1, static_cast<uint16_t>(got));
+        b.write(SEC_INFO2, GOT_LAST, 4, got);
         // わざの初期値 (Getto の表)。無ければ同じ妖怪の枠から写す
         bool tech = false;
         if (const DataEntry* t = data->techDefault.byId(id)) {
