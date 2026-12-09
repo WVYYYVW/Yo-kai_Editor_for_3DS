@@ -21,6 +21,8 @@ constexpr uint32_t Y_GOT = 0x52, GOT_LAST = 0x12;
 // +0 次のレベルまでの残り (レベル 10 では 0)、+2 レベル (1〜10)、+3 ふつうは 8 (意味は不明)。
 // 実セーブ 24 個・約 5,000 体で、レベルは 0 (エディタで加えた妖怪) か 1〜10 だけ
 constexpr uint32_t Y_TECH = 0x28, TECH_COUNT = 3, TECH_MAX = 10;
+// 持ち物 (そうびか魂の枠のキー)。+0x24 にも魂のキーが入っている妖怪がいるが、意味は未確認
+constexpr uint32_t Y_HELD = 0x20;
 const char* const kTechName[TECH_COUNT] = {"こうげき", "ようじゅつ", "ひっさつわざ"};
 const char* const kTechKey[TECH_COUNT] = {"atkLv", "inspLv", "soulLv"};
 
@@ -108,6 +110,140 @@ int addAllMissing(SaveBody& b, const EntrySpec& s, const DataTable& t, uint16_t 
         ++added;
     }
     return added;
+}
+
+// ---- 妖怪の持ち物 ----
+
+namespace {
+const FieldDef* fieldByKey(const EntrySpec& s, const char* key) {
+    for (auto& f : s.fields)
+        if (f.key == key) return &f;
+    return nullptr;
+}
+// key の物がある一覧と枠の位置を探す
+bool findHeld(const SaveBody& b, const GameSpecs& s, const HeldSlot& slot, uint32_t key, const HeldSource** src,
+              uint32_t* index) {
+    if (!key) return false;
+    for (auto& hs : slot.sources) {
+        if (hs.list >= s.lists.size()) continue;
+        const EntrySpec& l = s.lists[hs.list];
+        for (uint32_t i = 0; i < l.count; ++i) {
+            Bytes e = readEntry(b, l, i);
+            if (entryIsEmpty(l, e) || rd32(e, 0) != key) continue;
+            *src = &hs;
+            *index = i;
+            return true;
+        }
+    }
+    return false;
+}
+std::string heldLabel(const EntrySpec& l, const HeldSource& hs, const Bytes& e, bool* available) {
+    const FieldDef* idf = fieldByKey(l, "id");
+    uint32_t id = idf ? static_cast<uint32_t>(readField(e, *idf)) : 0;
+    std::string name = idf && idf->table ? idf->table->nameOf(id) : std::to_string(id);
+    if (hs.flag) {
+        *available = e[hs.mark] == 0;
+        std::string lv;
+        if (const FieldDef* f = fieldByKey(l, "level")) lv = " Lv" + std::to_string(readField(e, *f));
+        return name + lv + (*available ? "" : " (持たせ中)");
+    }
+    int left = static_cast<int>(e[hs.countAt]) - static_cast<int>(e[hs.mark]);
+    *available = left > 0;
+    return name + " (残り " + std::to_string(std::max(left, 0)) + ")";
+}
+}  // namespace
+
+const HeldSlot* findHeldSlot(const GameSpecs& s, uint32_t offset) {
+    for (auto& h : s.heldSlots)
+        if (h.offset == offset) return &h;
+    return nullptr;
+}
+
+std::vector<HeldChoice> heldChoices(const SaveBody& b, const GameSpecs& s, uint32_t offset) {
+    std::vector<HeldChoice> out;
+    const HeldSlot* slot = findHeldSlot(s, offset);
+    if (!slot) return out;
+    for (auto& hs : slot->sources) {
+        if (hs.list >= s.lists.size()) continue;
+        const EntrySpec& l = s.lists[hs.list];
+        for (uint32_t i = 0; i < l.count; ++i) {
+            Bytes e = readEntry(b, l, i);
+            if (entryIsEmpty(l, e)) continue;
+            if (hs.only && !hs.only->byId(rd32(e, 4))) continue;
+            HeldChoice c;
+            c.key = rd32(e, 0);
+            c.label = heldLabel(l, hs, e, &c.available);
+            out.push_back(c);
+        }
+    }
+    return out;
+}
+
+std::string heldName(const SaveBody& b, const GameSpecs& s, uint32_t offset, uint32_t key) {
+    if (!key) return "(なし)";
+    const HeldSlot* slot = findHeldSlot(s, offset);
+    const HeldSource* hs = nullptr;
+    uint32_t i = 0;
+    if (slot && findHeld(b, s, *slot, key, &hs, &i)) {
+        const EntrySpec& l = s.lists[hs->list];
+        Bytes e = readEntry(b, l, i);
+        const FieldDef* idf = fieldByKey(l, "id");
+        uint32_t id = idf ? static_cast<uint32_t>(readField(e, *idf)) : 0;
+        return idf && idf->table ? idf->table->nameOf(id) : std::to_string(id);
+    }
+    return "(見つからない 番号 " + std::to_string(key & 0xFFFF) + "-" + std::to_string(key >> 16) + ")";
+}
+
+bool setHeld(SaveBody& b, const GameSpecs& s, uint32_t youkaiIndex, uint32_t offset, uint32_t key, std::string& err) {
+    const HeldSlot* slot = findHeldSlot(s, offset);
+    const EntrySpec& ys = s.youkai;
+    if (!slot || youkaiIndex >= ys.count) { err = "持ち物の場所がありません。"; return false; }
+    Bytes ye = readEntry(b, ys, youkaiIndex);
+    uint32_t old = rd32(ye, offset);
+    if (old == key) return true;
+    // 新しい物が持たせられるか
+    const HeldSource* nsrc = nullptr;
+    uint32_t ni = 0;
+    if (key) {
+        if (!findHeld(b, s, *slot, key, &nsrc, &ni)) { err = "選んだ物が見つかりません。"; return false; }
+        Bytes ne = readEntry(b, s.lists[nsrc->list], ni);
+        bool ok = false;
+        heldLabel(s.lists[nsrc->list], *nsrc, ne, &ok);
+        if (!ok) {
+            err = nsrc->flag ? "この魂は、ほかの妖怪が持っています。先にその妖怪から外してください。"
+                             : "この そうびは、残りがありません (全部 ほかの妖怪が持っています)。";
+            return false;
+        }
+    }
+    // 前の物を戻す (魂は、ほかの妖怪がまだ同じ魂を指していれば印を残す)
+    const HeldSource* osrc = nullptr;
+    uint32_t oi = 0;
+    if (findHeld(b, s, *slot, old, &osrc, &oi)) {
+        const EntrySpec& l = s.lists[osrc->list];
+        Bytes oe = readEntry(b, l, oi);
+        if (osrc->flag) {
+            bool other = false;
+            for (uint32_t i = 0; i < ys.count && !other; ++i) {
+                if (i == youkaiIndex) continue;
+                Bytes y2 = readEntry(b, ys, i);
+                if (!entryIsEmpty(ys, y2) && rd32(y2, offset) == old) other = true;
+            }
+            if (!other) oe[osrc->mark] = 0;
+        } else if (oe[osrc->mark]) {
+            --oe[osrc->mark];
+        }
+        writeEntry(b, l, oi, oe);
+    }
+    if (nsrc) {
+        const EntrySpec& l = s.lists[nsrc->list];
+        Bytes ne = readEntry(b, l, ni);
+        if (nsrc->flag) ne[nsrc->mark] = 1;
+        else ++ne[nsrc->mark];
+        writeEntry(b, l, ni, ne);
+    }
+    wr32(ye, offset, key);
+    writeEntry(b, ys, youkaiIndex, ye);
+    return true;
 }
 
 namespace {
@@ -257,6 +393,13 @@ void setupYw2Specs(const SaveBody& body, const GameData& d, GameSpecs& s) {
     }
     y.fields.push_back(num("owner", "持ち主 ID", 0x3C, 4, 0, 0xFFFFFFFFll,
                            "最初の持ち主のプレイヤー ID。自分の ID と違うと「もらった妖怪」扱いになります"));
+    {
+        // 持ち物: そうびか魂を 1 つ (実機で そうび・魂を 1 つずつ持たせたセーブを比べて確かめた)
+        FieldDef f = num("held", "持ち物", Y_HELD, 4, 0, 0xFFFFFFFFll,
+                         "持たせている そうび か 魂 (どちらか 1 つ)。選ぶと、そうびの「持たせている数」や魂の印も合わせて直します");
+        f.kind = FieldKind::Held;
+        y.fields.push_back(f);
+    }
     y.fields.push_back(advanced(num("num1", "番号1", 0x00, 2, 0, 0xFFFF)));
     y.fields.push_back(advanced(num("num2", "番号2", 0x02, 2, 0, 0xFFFF)));
     for (uint32_t t = 0; t < TECH_COUNT; ++t) {
@@ -297,6 +440,8 @@ void setupYw2Specs(const SaveBody& body, const GameData& d, GameSpecs& s) {
                          return std::to_string(n) + " 種類のいきものを加えました。";
                      }}}};
     s.listHeld = {false, true, false, true};
+    // 持ち物の場所: 妖怪の +0x20。そうび (一覧 1) は +0x0C が持たせている数、魂 (一覧 3) は +0x0B が印
+    s.heldSlots = {{Y_HELD, {{1, 0x0C, false, 0x08}, {3, 0x0B, true, 0x08}}}};
     // 持ち物: 妖怪の +0x20 と +0x24 に、持たせた そうび・魂 のキー (番号1 | 番号2 << 16) が入る。
     // そうびの +0x0C は持たせている数、魂の +0x0B は持たせているかどうか (実セーブで確認)
     s.clearHeldItems = [](SaveBody& b) {

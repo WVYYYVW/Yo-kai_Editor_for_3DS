@@ -153,6 +153,15 @@ void setupYwbSpecs(const SaveBody& body, const GameData& d, GameSpecs& s) {
     y.fields.push_back(flag("new", "NEW!", Y_FLAGS, 2, "一覧で「NEW」と出る印"));
     y.fields.push_back(num("owner", "持ち主 ID", Y_OWNER, 4, 0, 0xFFFFFFFFll,
                            "最初の持ち主のプレイヤー ID。自分の ID と違うと「もらった妖怪」扱いになります"));
+    {
+        FieldDef f = num("equip", "持たせた そうび", Y_EQUIP, 4, 0, 0xFFFFFFFFll,
+                         "持たせている バトル・そうび。選ぶと「持たせている数」も合わせて直します");
+        f.kind = FieldKind::Held;
+        y.fields.push_back(f);
+        FieldDef g = num("soul", "持たせた 魂", Y_SOUL, 4, 0, 0xFFFFFFFFll, "持たせている魂。選ぶと魂の印も合わせて直します");
+        g.kind = FieldKind::Held;
+        y.fields.push_back(g);
+    }
     y.fields.push_back(num("unk1", "入手番号", Y_UNK1, 2, 0, 0xFFFF,
                            "手に入れた順の通し番号 (大きいほど新しい)。ふつうは変えないでください"));
     y.fields.push_back(num("unk2", "不明2", Y_UNK2, 2, 0, 0xFFFF, kUnknownHelp));
@@ -184,6 +193,8 @@ void setupYwbSpecs(const SaveBody& body, const GameData& d, GameSpecs& s) {
     s.listBase = {0x0000, 0x1000, 0x2000, 0x3000};
     s.listGroup = {"", "", "", ""};
     s.listHeld = {false, true, false, true};
+    // 持ち物の場所: そうび (+0x20、一覧 1 の +9 が持たせている数) と 魂 (+0x24、一覧 3 の +0x0B が印)
+    s.heldSlots = {{Y_EQUIP, {{1, 0x09, false, 0x08, &d.equipment}}}, {Y_SOUL, {{3, 0x0B, true, 0x08}}}};
 
     // 妖怪の持ち物を外す: 妖怪の +0x20 (そうび) / +0x24 (魂) はそれぞれの枠の 番号1 | 番号2 << 16。
     // そうびの枠の +9 (持たせている数) を 1 減らし、魂の枠の +0x0B (持たせている印) を 0 にする

@@ -6,6 +6,8 @@
 //   ywtool show      <game.yw> <head.yw> <romfs>    編集項目の定義で読んだ内容を表示する
 //   ywtool selftest  <game.yw> <head.yw> <romfs> <out.yw>
 //                    編集項目の定義で値を書き換えて保存し、読み直して確かめる
+#include <algorithm>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -107,6 +109,20 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
+    // 持ち物を変える: held game head romfs 妖怪の枠 項目の位置 キー(16進) 出力(.ywd)
+    if (!std::strcmp(cmd, "held") && argc >= 9) {
+        static yw::GameData d;
+        static yw::GameSpecs sp;
+        if (!setup(sf, argv[4], d, sp)) return 1;
+        std::string err;
+        uint32_t idx = static_cast<uint32_t>(std::strtoul(argv[5], nullptr, 0));
+        uint32_t off = static_cast<uint32_t>(std::strtoul(argv[6], nullptr, 0));
+        uint32_t key = static_cast<uint32_t>(std::strtoul(argv[7], nullptr, 16));
+        std::printf("前: %s\n", yw::heldName(sf.body, sp, off, static_cast<uint32_t>(sf.body.read(sp.youkai.section, idx * sp.youkai.size + off, 4))).c_str());
+        if (!yw::setHeld(sf.body, sp, idx, off, key, err)) { std::printf("NG %s\n", err.c_str()); return 1; }
+        std::printf("後: %s\n", yw::heldName(sf.body, sp, off, key).c_str());
+        return writeFile(argv[8], sf.saveDecrypted()) ? 0 : 1;
+    }
     if ((!std::strcmp(cmd, "show") || !std::strcmp(cmd, "selftest")) && argc >= 5) {
         static yw::GameData d;
         static yw::GameSpecs sp;
@@ -174,6 +190,22 @@ int main(int argc, char** argv) {
         yw::writeEntry(b, items, it, ie);
         sp.setMedallium(b, 1, true, true);
         sp.setMedallium(b, 2, false, false);
+        // 持ち物: 加えた妖怪に、持たせられる最初の物を持たせ、外して元に戻ることを確かめる
+        for (auto& slot : sp.heldSlots) {
+            auto ch = yw::heldChoices(b, sp, slot.offset);
+            auto it = std::find_if(ch.begin(), ch.end(), [](const yw::HeldChoice& c) { return c.available; });
+            if (it == ch.end()) { std::printf("     持ち物 +0x%x: 持たせられる物がない\n", slot.offset); continue; }
+            Bytes before = b.serialize(true);
+            std::string herr;
+            bool on = yw::setHeld(b, sp, static_cast<uint32_t>(idx), slot.offset, it->key, herr) &&
+                      static_cast<uint32_t>(b.read(sp.youkai.section, idx * sp.youkai.size + slot.offset, 4)) == it->key;
+            auto ch2 = yw::heldChoices(b, sp, slot.offset);
+            bool marked = std::any_of(ch2.begin(), ch2.end(), [&](const yw::HeldChoice& c) { return c.key == it->key; }) &&
+                          yw::heldName(b, sp, slot.offset, it->key).find("見つからない") == std::string::npos;
+            bool off = yw::setHeld(b, sp, static_cast<uint32_t>(idx), slot.offset, 0, herr) && b.serialize(true) == before;
+            std::printf("     持ち物 +0x%x: %s\n", slot.offset, it->label.c_str());
+            ng += check(on && marked && off, "持ち物を持たせて外すと元に戻る");
+        }
         // 一覧とプレイヤーのツール (いきもの全部・一日一回イベントリセット など) を一度ずつ動かす
         for (size_t k = 0; k < sp.listTools.size(); ++k)
             for (auto& t : sp.listTools[k]) {

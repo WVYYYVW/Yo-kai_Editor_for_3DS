@@ -22,6 +22,7 @@ enum class FieldKind {
     Choice,     // 決まった選択肢 (choices)
     Table,      // データ表の ID (table)。妖怪・アイテムの種類など
     Flag,       // オン/オフ (1 ビット)
+    Held,       // 妖怪の持ち物: 持たせた物の枠のキー (番号1 | 番号2 << 16)。画面では GameSpecs::heldSlots で選ぶ
     Text,       // 文字列 (textBytes バイト、末尾 0 埋め。sjis なら Shift_JIS、でなければ UTF-8)
 };
 

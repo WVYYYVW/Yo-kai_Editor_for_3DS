@@ -92,13 +92,53 @@ public:
         lv_.lrPages = false;           // ←→ と L/R は値を変えるのに使う
         lv_.drawRow = [this](int i, float x, float y, float w, float h, bool sel) {
             const yw::FieldDef& f = *fields_[i];
-            fieldRow(x, y, w, h, f.label, yw::formatField(edit_.current(), f), sel, edit_.changed(f));
+            fieldRow(x, y, w, h, f.label, valueText(f), sel, edit_.changed(f));
         };
+    }
+
+    // 項目の値の文字。持ち物はセーブの一覧から名前を引く
+    std::string valueText(const yw::FieldDef& f) const {
+        if (f.kind == yw::FieldKind::Held)
+            return yw::heldName(the().save.body, the().specs, f.offset,
+                                static_cast<uint32_t>(yw::readField(edit_.current(), f)));
+        return yw::formatField(edit_.current(), f);
+    }
+
+    // 持ち物を選ぶ。そうびの「持たせている数」・魂の印も一緒に変えるので、選んだらすぐセーブ (メモリ上) に書く
+    void editHeld(const yw::FieldDef& f, uint32_t now) {
+        App& a = the();
+        if (idx_.size() > 1) {
+            message(f.label, "持ち物は 1 体ずつ選んでください (一括編集ではできません)。", [this] { drawTop(); });
+            return;
+        }
+        auto list = yw::heldChoices(a.save.body, a.specs, f.offset);
+        std::vector<std::string> names{"(外す)"};
+        int cur = 0;
+        for (size_t k = 0; k < list.size(); ++k) {
+            names.push_back(list[k].label);
+            if (list[k].key == now) cur = static_cast<int>(k) + 1;
+        }
+        int c = choose(f.label, names, cur, [this] { drawTop(); });
+        if (c < 0) return;
+        uint32_t key = c == 0 ? 0 : list[c - 1].key;
+        if (key == now) return;
+        if (edit_.anyChanged()) apply();          // ほかの まだ適用していない変更を先に書く
+        std::string err;
+        if (!yw::setHeld(a.save.body, a.specs, idx_[0], f.offset, key, err)) {
+            message(f.label, err, [this] { drawTop(); });
+            return;
+        }
+        a.dirty = true;
+        edit_ = yw::PendingEdit(spec_, yw::readEntry(a.save.body, *spec_, idx_[0]));
+        toast(key ? "持たせました (保存するとゲームに反映)" : "外しました (保存するとゲームに反映)");
     }
 
     void editField(const yw::FieldDef& f) {
         long long v = yw::readField(edit_.current(), f);
         switch (f.kind) {
+        case yw::FieldKind::Held:
+            editHeld(f, static_cast<uint32_t>(v));
+            break;
         case yw::FieldKind::Number:
             if (inputNumber(f.label, v, f.min, f.max)) edit_.set(f, v);
             break;
@@ -238,7 +278,7 @@ public:
         if (f) {
             bool ch = edit_.changed(*f);
             g.text(f->label, 14, 40, 0.5f, color::inkSoft, Left, 290);
-            std::string val = yw::formatField(edit_.current(), *f);
+            std::string val = valueText(*f);
             const float s = 0.82f;
             g.text(val, 160, midY(58, 44, s), s, ch ? color::changed : color::ink, Center, 296);
             std::string sub;

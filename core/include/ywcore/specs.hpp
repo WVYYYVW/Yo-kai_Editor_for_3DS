@@ -34,6 +34,24 @@ struct ListTool {
     std::function<std::string(SaveBody&)> run;       // 戻り値: 結果のメッセージ
 };
 
+// 妖怪の持ち物 (妖怪の枠の offset に、持たせた物の枠のキー 番号1 | 番号2 << 16 が入る)
+struct HeldSource {
+    size_t list = 0;          // GameSpecs::lists の何番目の一覧から選ぶか
+    uint32_t mark = 0;        // その一覧の枠で「持たせている」を表す 1 バイトの位置
+    bool flag = false;        // true: 0/1 の印 (魂)。false: 持たせている数 (そうび。空き = 個数 − 持たせている数)
+    uint32_t countAt = 0x08;  // 個数の位置 (flag でないとき)
+    const DataTable* only = nullptr;  // あれば、この表にある種類だけを選べる (バスターズのバトル・そうびから そうびだけ)
+};
+struct HeldSlot {
+    uint32_t offset = 0;      // 妖怪の枠の中の位置 (4 バイト)
+    std::vector<HeldSource> sources;
+};
+struct HeldChoice {
+    uint32_t key = 0;
+    std::string label;        // 「彗星のうでわ (残り 4)」「ボー坊の魂 Lv10」など
+    bool available = true;    // 持たせられるか (そうびが残っている / 魂をまだだれにも持たせていない)
+};
+
 struct GameSpecs {
     EntrySpec youkai;                    // ともだち妖怪
     std::vector<EntrySpec> lists;        // どうぐ・そうび・だいじなもの・魂 (メニューに並ぶ順)
@@ -57,6 +75,8 @@ struct GameSpecs {
     std::vector<bool> listHeld;
     // すべての妖怪の持ち物 (魂・そうび) を外して空にする。外した妖怪の数を返す (無いゲームでは空)
     std::function<int(SaveBody&)> clearHeldItems;
+    // 妖怪の持ち物の場所 (FieldKind::Held の項目の offset ごと)
+    std::vector<HeldSlot> heldSlots;
     bool japanese = true, shinuchi = true;
 };
 
@@ -72,5 +92,13 @@ int autoNumber(SaveBody& b, const EntrySpec& s, uint16_t base);
 // 表にあって一覧にまだ無い種類を、空きの枠に個数 1 で全部加える (いきもの全部)。加えた数を返す。
 // 番号1 = 基準値 + 枠の位置 (重なるときは いちばん大きい番号1 + 1)、番号2 = いちばん大きい番号2 + 1 (画面の追加と同じ)
 int addAllMissing(SaveBody& b, const EntrySpec& s, const DataTable& t, uint16_t base);
+// 妖怪の持ち物 (FieldKind::Held)。offset は項目の位置
+const HeldSlot* findHeldSlot(const GameSpecs& s, uint32_t offset);
+// 持たせられる物の一覧 (持っている そうび・魂。持たせられない物も available = false で入れる)
+std::vector<HeldChoice> heldChoices(const SaveBody& b, const GameSpecs& s, uint32_t offset);
+// キーから名前 (見つからなければ「番号 n1-n2」)
+std::string heldName(const SaveBody& b, const GameSpecs& s, uint32_t offset, uint32_t key);
+// 妖怪 youkaiIndex に key の物を持たせる (0 なら外す)。前の物の「持たせている数 / 印」を戻し、新しい物に付ける
+bool setHeld(SaveBody& b, const GameSpecs& s, uint32_t youkaiIndex, uint32_t offset, uint32_t key, std::string& err);
 
 }  // namespace yw

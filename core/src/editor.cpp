@@ -76,6 +76,9 @@ std::string formatField(const Bytes& e, const FieldDef& f) {
         for (auto& c : f.choices)
             if (c.value == v) return c.label;
         return "(不明 " + std::to_string(v) + ")";
+    case FieldKind::Held:
+        if (v == 0) return "(なし)";
+        return "番号 " + std::to_string(v & 0xFFFF) + "-" + std::to_string((v >> 16) & 0xFFFF);
     case FieldKind::Table:
         if (v == 0) return "(なし)";
         return f.table ? f.table->nameOf(static_cast<uint32_t>(v)) : std::to_string(v);
