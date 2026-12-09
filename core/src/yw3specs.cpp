@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cstring>
 #include <ctime>
+#include <set>
+#include <vector>
 
 #include "ywcore/specs.hpp"
 
@@ -92,6 +94,28 @@ const char* const kIvHelp =
     "HP は 2 倍の値で入ります。正しい値は「HP÷2 + ちから + ようりょく + まもり + すばやさ = 40」。"
     "合わないと改造と判定されることがあります (一覧の L メニュー「IVを修正」で直せます)";
 const char* const kScHelp = "スポーツクラブで鍛えた分 (−10〜25)。マイナスにもなります";
+
+// 並びを直す: 使っている枠をすべて 1 回ずつ、隙間なく並べる (今の順は保ち、抜けている妖怪は最後に足す)。
+// 並びに無い妖怪はゲームの一覧に出ないため、追加のたびにそろえる
+void orderSync(SaveBody& b, const EntrySpec& ys) {
+    const Section* s = b.find(SEC_YOUKAI_ORDER);
+    if (!s) return;
+    std::vector<uint32_t> keys;          // 使っている枠のキー (枠の順)
+    for (uint32_t i = 0; i < ys.count; ++i) {
+        Bytes e = readEntry(b, ys, i);
+        if (!idIsZero(e)) keys.push_back(rd16(e, 0) | static_cast<uint32_t>(rd16(e, 2)) << 16);
+    }
+    std::set<uint32_t> want(keys.begin(), keys.end()), done;
+    std::vector<uint32_t> list;
+    uint32_t n = s->size / 4;
+    for (uint32_t i = 0; i < n; ++i) {
+        uint32_t x = static_cast<uint32_t>(b.read(SEC_YOUKAI_ORDER, 4 * i, 4));
+        if (x && want.count(x) && done.insert(x).second) list.push_back(x);
+    }
+    for (uint32_t k : keys)
+        if (done.insert(k).second) list.push_back(k);
+    for (uint32_t i = 0; i < n; ++i) b.write(SEC_YOUKAI_ORDER, 4 * i, 4, i < list.size() ? list[i] : 0);
+}
 
 }  // namespace
 
@@ -234,38 +258,30 @@ void setupYw3Specs(const SaveBody& body, const GameData& d, GameSpecs& s) {
     };
 
     // ---- 妖怪を新しく加える ----
-    s.addYoukai = [self](SaveBody& b, uint32_t id, int& newIndex, std::string& err) {
+    s.addYoukai = [self, data](SaveBody& b, uint32_t id, int& newIndex, std::string& err) {
         const EntrySpec& ys = self->youkai;
         int idx = firstEmpty(b, ys);
         if (idx < 0) { err = "妖怪の枠 (656) がいっぱいです。"; return false; }
-        Bytes tmpl, first;
         uint16_t maxN1 = 0, maxN2 = 0;
         std::vector<bool> n1used(0x10000, false);
         for (uint32_t i = 0; i < ys.count; ++i) {
             Bytes e = readEntry(b, ys, i);
             if (idIsZero(e)) continue;
-            if (first.empty()) first = e;
-            if (tmpl.empty() && rd32(e, 4) == id) tmpl = e;
             n1used[rd16(e, 0)] = true;
             maxN1 = std::max(maxN1, rd16(e, 0));
             maxN2 = std::max(maxN2, rd16(e, 2));
         }
+        // ほかの妖怪を写さず 0 から作る (意味の分からない部分まで写ると、ゲームの一覧に出ないことがあるため)
         Bytes e(ys.size, 0);
-        bool sameKind = !tmpl.empty();
-        if (sameKind) e = tmpl;
-        else if (!first.empty()) e = first;
         wr32(e, 4, id);
-        std::memset(&e[Y_NICK], 0, 0x18);                    // ニックネームなし
         e[Y_LEVEL] = 1;
         e[Y_ATK] = e[Y_INSP] = e[Y_SOUL] = 1;                // 技レベル 1
-        if (!sameKind) {
-            e[Y_IV] = 16; e[Y_IV + 1] = e[Y_IV + 2] = e[Y_IV + 3] = e[Y_IV + 4] = 8;
-            e[Y_LOAF_AI] = static_cast<uint8_t>(2 << 4 | 7);
-            e[Y_FLAGS] &= static_cast<uint8_t>(~(YF_SPECIAL | 0x80));
-        }
-        for (int i = 0; i < 5; ++i) e[Y_SC + i] = 0;         // スポーツクラブ 0
+        e[Y_IV] = 16; e[Y_IV + 1] = e[Y_IV + 2] = e[Y_IV + 3] = e[Y_IV + 4] = 8;
+        e[Y_LOAF_AI] = static_cast<uint8_t>(2 << 4 | 7);
         e[Y_WINPOSE] |= 0xA8;
         wr32(e, Y_OWNER, static_cast<uint32_t>(b.read(SEC_MYID, 0, 4)));
+        if (const DataEntry* de = data->youkai.byId(id))
+            if (de->index > 0 && self->setMedallium) self->setMedallium(b, de->index, true, true);
         uint16_t n1 = static_cast<uint16_t>(idx);
         if (n1used[n1]) n1 = static_cast<uint16_t>(maxN1 + 1);
         uint16_t n2 = static_cast<uint16_t>(maxN2 + 1);
@@ -273,6 +289,7 @@ void setupYw3Specs(const SaveBody& body, const GameData& d, GameSpecs& s) {
         wr16(e, 2, n2);
         if (!writeEntry(b, ys, idx, e)) { err = "書き込めませんでした。"; return false; }
         orderAdd(b, n1 | static_cast<uint32_t>(n2) << 16);
+        orderSync(b, ys);
         newIndex = idx;
         return true;
     };

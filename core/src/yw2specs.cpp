@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cstring>
 #include <ctime>
+#include <set>
+#include <vector>
 
 #include "ywcore/specs.hpp"
 
@@ -95,6 +97,28 @@ void orderRemove(SaveBody& b, uint32_t v) {
         uint32_t x = static_cast<uint32_t>(b.read(SEC_YOUKAI_ORDER, 4 * i, 4));
         if (x && x != v) list.push_back(x);
     }
+    for (uint32_t i = 0; i < n; ++i) b.write(SEC_YOUKAI_ORDER, 4 * i, 4, i < list.size() ? list[i] : 0);
+}
+
+// 並びを直す: 使っている枠をすべて 1 回ずつ、隙間なく並べる (今の順は保ち、抜けている妖怪は最後に足す)。
+// 並びに無い妖怪はゲームの一覧に出ないため、追加のたびにそろえる
+void orderSync(SaveBody& b, const EntrySpec& ys) {
+    const Section* s = b.find(SEC_YOUKAI_ORDER);
+    if (!s) return;
+    std::vector<uint32_t> keys;          // 使っている枠のキー (枠の順)
+    for (uint32_t i = 0; i < ys.count; ++i) {
+        Bytes e = readEntry(b, ys, i);
+        if (!idIsZero(e)) keys.push_back(rd16(e, 0) | static_cast<uint32_t>(rd16(e, 2)) << 16);
+    }
+    std::set<uint32_t> want(keys.begin(), keys.end()), done;
+    std::vector<uint32_t> list;
+    uint32_t n = s->size / 4;
+    for (uint32_t i = 0; i < n; ++i) {
+        uint32_t x = static_cast<uint32_t>(b.read(SEC_YOUKAI_ORDER, 4 * i, 4));
+        if (x && want.count(x) && done.insert(x).second) list.push_back(x);
+    }
+    for (uint32_t k : keys)
+        if (done.insert(k).second) list.push_back(k);
     for (uint32_t i = 0; i < n; ++i) b.write(SEC_YOUKAI_ORDER, 4 * i, 4, i < list.size() ? list[i] : 0);
 }
 
@@ -220,39 +244,32 @@ void setupYw2Specs(const SaveBody& body, const GameData& d, GameSpecs& s) {
     };
 
     // ---- 妖怪を新しく加える ----
-    s.addYoukai = [self](SaveBody& b, uint32_t id, int& newIndex, std::string& err) {
+    s.addYoukai = [self, data](SaveBody& b, uint32_t id, int& newIndex, std::string& err) {
         const EntrySpec& ys = self->youkai;
         int idx = firstEmpty(b, ys);
         if (idx < 0) { err = "妖怪の枠 (406) がいっぱいです。"; return false; }
-        // 見本: 同じ種類の妖怪があればそれ、なければ最初の妖怪 (ゲーム内の意味が分かっていない部分を、正しい形のまま持ってくるため)
-        Bytes tmpl, first;
         uint16_t maxN1 = 0, maxN2 = 0;
         std::vector<bool> n1used(0x10000, false);
         for (uint32_t i = 0; i < ys.count; ++i) {
             Bytes e = readEntry(b, ys, i);
             if (idIsZero(e)) continue;
-            if (first.empty()) first = e;
-            if (tmpl.empty() && rd32(e, 4) == id) tmpl = e;
             n1used[rd16(e, 0)] = true;
             maxN1 = std::max(maxN1, rd16(e, 0));
             maxN2 = std::max(maxN2, rd16(e, 2));
         }
+        // ゲーム (と Editor 2) が作る新しい妖怪と同じく、0 から作る。
+        // 以前はほかの妖怪を見本に写していたが、意味の分からない部分 (0x28〜0x33、0x38、0x50〜0x5B。
+        // 技・パーティの位置などと見られる) まで写るため、ゲームの一覧に出ないことがあった
         Bytes e(ys.size, 0);
-        bool sameKind = !tmpl.empty();
-        if (sameKind) e = tmpl;
-        else if (!first.empty()) e = first;
-        // 種類ごとに決まる値・個体の値を新しくする
         wr32(e, 4, id);
-        std::memset(&e[0x08], 0, 0x18);                      // ニックネームなし
         e[0x4F] = 1;                                         // レベル 1
-        wr32(e, 0x34, 0);                                    // 経験値 0
-        if (!sameKind) {
-            // IV: 40 点を均等に (HP は 2 倍で入る) → HP 16, 他 8
-            e[0x40] = 16; e[0x41] = e[0x42] = e[0x43] = e[0x44] = 8;
-            e[0x54] = static_cast<uint8_t>(2 << 4 | 7);      // すなお・協力的
-        }
-        for (int i = 0x45; i <= 0x4E; ++i) e[i] = 0;         // EV・スポーツクラブ 0
+        // IV: 40 点を均等に (HP は 2 倍で入る) → HP 16, 他 8
+        e[0x40] = 16; e[0x41] = e[0x42] = e[0x43] = e[0x44] = 8;
+        e[0x54] = static_cast<uint8_t>(2 << 4 | 7);          // すなお・せいかく 7
         wr32(e, 0x3C, static_cast<uint32_t>(b.read(SEC_MYID, 0, 4)));   // 持ち主 = 自分
+        // 大辞典: ゲームでともだちになったときと同じく「ともだち」にする
+        if (const DataEntry* de = data->youkai.byId(id))
+            if (de->index > 0 && self->setMedallium) self->setMedallium(b, de->index, true, true);
         // 番号1 はほかと重ならない値 (ゲームの作る値と同じく枠の位置を優先)、番号2 は最後
         uint16_t n1 = static_cast<uint16_t>(idx);
         if (n1used[n1]) n1 = static_cast<uint16_t>(maxN1 + 1);
@@ -261,6 +278,7 @@ void setupYw2Specs(const SaveBody& body, const GameData& d, GameSpecs& s) {
         wr16(e, 2, n2);
         if (!writeEntry(b, ys, idx, e)) { err = "書き込めませんでした。"; return false; }
         orderAdd(b, n1 | static_cast<uint32_t>(n2) << 16);
+        orderSync(b, ys);
         newIndex = idx;
         return true;
     };
