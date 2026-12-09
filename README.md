@@ -77,18 +77,29 @@ Editor 2 にあったツール (一覧で L を押します):
 書き戻すときは、作ったファイルを一度読み直して元の内容と一致することを確かめてから書き込みます。
 書き込んだ後にもう一度読み、書いた内容と同じかを確認します。
 
-## ビルド
+## ビルド (Windows)
 
-devkitPro が必要です。
+1. **devkitPro を入れる**: [devkitPro のインストーラ](https://github.com/devkitPro/installer/releases) (`devkitProUpdater-*.exe`) を実行し、
+   部品の選択で **3DS Development** にチェックを入れます (libctru・citro2d・citro3d・3dsxtool などが入ります)。
+   すでに devkitPro がある場合は、devkitPro の MSYS2 (スタートメニューの「MSYS2」) で次を実行します。
+   ```sh
+   pacman -S 3ds-dev
+   ```
+2. **makerom と bannertool を `3ds` フォルダに置く** (CIA を作るときだけ必要):
+   - makerom: [Project_CTR のリリース](https://github.com/3DSGuy/Project_CTR/releases) の Windows 用 zip から `makerom.exe`
+   - bannertool: [bannertool のリリース](https://github.com/Epicpkmn11/bannertool/releases) の zip の `windows-x86_64/bannertool.exe`
+3. **ビルドする**: devkitPro の MSYS2 で、このリポジトリの `3ds` フォルダに移って `make` を実行します。
+   ```sh
+   cd /c/<リポジトリの場所>/3ds
+   make          # YokaiEditor.3dsx と YokaiEditor.cia ができる
+   make 3dsx     # Homebrew Launcher 用の .3dsx だけ
+   ```
+4. **3DS に入れる**: `YokaiEditor.cia` を SD カードにコピーし、FBI などでインストールします
+   (`.3dsx` は `sd:/3ds/` に置けば Homebrew Launcher から起動できます)。
 
-```sh
-dkp-pacman -S 3ds-dev 3ds-citro2d 3ds-citro3d    # libctru / citro2d / citro3d / picasso / 3dsxtool など
-cd 3ds
-make 3dsx     # Homebrew Launcher 用の YokaiEditor.3dsx
-make cia      # makerom と bannertool が PATH にあれば YokaiEditor.cia
-```
-
-- アイコンとバナー (`3ds/assets`) は `tools/make_assets.py` で作ります。ゲームの絵は使っていません。
+- アイコンとタイトル (`3ds/assets/icon.smdh`) は `tools/make_smdh.py` で作ったものを使います。
+  日本語のタイトルをコマンドラインで渡すと、Windows では文字化けすることがあるためです。
+  アイコンの絵 (`3ds/assets/icon.png`、`banner.png`) は `tools/make_assets.py` で作ります。ゲームの絵は使っていません。
 - `3ds/romfs/data/yw2/*.tsv` は Yo-kai Editor 2 の XML から `tools/convert_data.py` で作ります。
 - `3ds/romfs/data/sjis.bin` は `tools/make_sjis.py` で作ります。日本語版のニックネームは Shift_JIS で入っているためです。
 
