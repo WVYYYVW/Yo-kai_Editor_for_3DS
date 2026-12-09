@@ -17,6 +17,12 @@ constexpr uint32_t SEC_YOUKAI = 0x07, SEC_YOUKAI_ORDER = 0x0a, SEC_ITEMS = 0x04,
 // 入手の通し番号: 妖怪の枠の +0x52 (u16)。最後に配った番号はセクション 9 の +0x12 (u16)。
 // 実セーブ 20 個で、どの妖怪の番号もこれ以下で、いちばん新しい妖怪の番号がここと同じか 1 小さい (逃がした分)
 constexpr uint32_t Y_GOT = 0x52, GOT_LAST = 0x12;
+// 技 3 つ (こうげき・ようじゅつ・ひっさつわざ) の記録: 妖怪の枠の +0x28 から 4 バイトずつ。
+// +0 次のレベルまでの残り (レベル 10 では 0)、+2 レベル (1〜10)、+3 ふつうは 8 (意味は不明)。
+// 実セーブ 24 個・約 5,000 体で、レベルは 0 (エディタで加えた妖怪) か 1〜10 だけ
+constexpr uint32_t Y_TECH = 0x28, TECH_COUNT = 3, TECH_MAX = 10;
+const char* const kTechName[TECH_COUNT] = {"こうげき", "ようじゅつ", "ひっさつわざ"};
+const char* const kTechKey[TECH_COUNT] = {"atkLv", "inspLv", "soulLv"};
 
 FieldDef num(const char* key, const char* label, uint32_t off, int width, long long mn, long long mx,
              const char* help = "", bool isSigned = false) {
@@ -164,6 +170,16 @@ void setupYw2Specs(const SaveBody& body, const GameData& d, GameSpecs& s) {
     }
     y.fields.push_back(num("level", "レベル", 0x4F, 1, 1, 99));
     y.fields.push_back(num("exp", "経験値 (このレベル)", 0x34, 4, 0, 999999, "今のレベルになってからためた経験値"));
+    // 技レベル (妖怪ウォッチ3 と同じ名前の項目)
+    for (uint32_t t = 0; t < TECH_COUNT; ++t) {
+        std::string name = kTechName[t];
+        FieldDef f = num("", "", Y_TECH + 4 * t + 2, 1, 1, TECH_MAX, "");
+        f.key = kTechKey[t];
+        f.label = name + "レベル";
+        f.help = name + "のレベル (1〜10)。バトルで使うと上がります。"
+                 "10 にしたときは、詳しい項目の「" + name + " 次まで」も 0 にしておくとゲームと同じ形になります";
+        y.fields.push_back(f);
+    }
     {
         FieldDef f = num("loaf", "さぼり度", 0x54, 1, 0, 15, kLoafHelp);
         f.kind = FieldKind::Choice; f.shift = 4; f.bits = 4;
@@ -198,6 +214,14 @@ void setupYw2Specs(const SaveBody& body, const GameData& d, GameSpecs& s) {
                            "最初の持ち主のプレイヤー ID。自分の ID と違うと「もらった妖怪」扱いになります"));
     y.fields.push_back(advanced(num("num1", "番号1", 0x00, 2, 0, 0xFFFF)));
     y.fields.push_back(advanced(num("num2", "番号2", 0x02, 2, 0, 0xFFFF)));
+    for (uint32_t t = 0; t < TECH_COUNT; ++t) {
+        FieldDef f = num("", "", Y_TECH + 4 * t, 1, 0, 255, "次のレベルに上がるまでの残り (レベル 10 では 0)");
+        f.key = std::string(kTechKey[t]) + "Next";
+        f.label = std::string(kTechName[t]) + " 次まで";
+        y.fields.push_back(advanced(f));
+    }
+    y.fields.push_back(advanced(num("got", "入手番号", Y_GOT, 2, 0, 0xFFFF,
+                                    "手に入れた順の通し番号 (大きいほど新しい)。ゲームの「新しい順」の並びに使われます")));
 
     // ---- どうぐ・そうび・だいじなもの・魂 ----
     auto list = [&](const char* name, uint32_t sec, uint32_t size, uint32_t count, uint16_t base, const DataTable* t) {
@@ -290,6 +314,17 @@ void setupYw2Specs(const SaveBody& body, const GameData& d, GameSpecs& s) {
         // IV: 40 点を均等に (HP は 2 倍で入る) → HP 16, 他 8
         e[0x40] = 16; e[0x41] = e[0x42] = e[0x43] = e[0x44] = 8;
         e[0x54] = static_cast<uint8_t>(2 << 4 | 7);          // すなお・せいかく 7
+        // 技 3 つ: レベル 1。次までの残りは、同じ妖怪がいればその値 (技ごとに決まっている) を使う
+        for (uint32_t t = 0; t < TECH_COUNT; ++t) {
+            e[Y_TECH + 4 * t + 2] = 1;
+            e[Y_TECH + 4 * t + 3] = 8;
+        }
+        for (uint32_t i = 0; i < ys.count; ++i) {
+            Bytes o = readEntry(b, ys, i);
+            if (idIsZero(o) || rd32(o, 4) != id) continue;
+            for (uint32_t t = 0; t < TECH_COUNT; ++t)
+                if (o[Y_TECH + 4 * t + 2] == 1 && !e[Y_TECH + 4 * t]) e[Y_TECH + 4 * t] = o[Y_TECH + 4 * t];
+        }
         wr32(e, 0x3C, static_cast<uint32_t>(b.read(SEC_MYID, 0, 4)));   // 持ち主 = 自分
         // 入手の通し番号: ゲームの「新しい順」で一番上に来るように、いちばん新しい番号にし、最後に配った番号も進める
         uint16_t got = static_cast<uint16_t>(std::max<uint32_t>(b.read(SEC_MONEY, GOT_LAST, 2), maxGot) + 1);
@@ -372,6 +407,27 @@ void setupYw2Specs(const SaveBody& body, const GameData& d, GameSpecs& s) {
                 for (; 4 * k + 4 <= sec->size; ++k) b.write(SEC_YOUKAI_ORDER, 4 * k, 4, 0);
             }
             return std::to_string(n) + " 体に番号を振り直しました。";
+        }});
+    s.youkaiTools.push_back({"技レベルを最大に",
+        "すべての妖怪の こうげき・ようじゅつ・ひっさつわざ のレベルを 10 にします (次までの残りは 0 にします)。",
+        [self](SaveBody& b) {
+            const EntrySpec& ys = self->youkai;
+            int n = 0;
+            for (uint32_t i = 0; i < ys.count; ++i) {
+                Bytes e = readEntry(b, ys, i);
+                if (idIsZero(e)) continue;
+                bool changed = false;
+                for (uint32_t t = 0; t < TECH_COUNT; ++t) {
+                    uint8_t* r = &e[Y_TECH + 4 * t];
+                    if (r[2] == TECH_MAX && r[0] == 0 && r[3] == 8) continue;
+                    r[0] = 0; r[2] = TECH_MAX; r[3] = 8;
+                    changed = true;
+                }
+                if (!changed) continue;
+                writeEntry(b, ys, i, e);
+                ++n;
+            }
+            return std::to_string(n) + " 体の技レベルを 10 にしました。";
         }});
 }
 

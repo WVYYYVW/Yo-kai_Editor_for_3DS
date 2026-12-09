@@ -160,6 +160,7 @@ int main(int argc, char** argv) {
         if (has("ai")) yw::writeField(e, *field(sp.youkai, "ai"), 3);
         if (has("sc0")) yw::writeField(e, *field(sp.youkai, "sc0"), -5);
         yw::writeField(e, *field(sp.youkai, "level"), 42);
+        if (has("atkLv")) yw::writeField(e, *field(sp.youkai, "atkLv"), 7);
         yw::writeEntry(b, sp.youkai, idx, e);
         // 空きのある、個数のある一覧 (妖怪ウォッチ3 の実セーブはどうぐが 620 個全部うまっている)
         size_t li = 0;
@@ -190,6 +191,7 @@ int main(int argc, char** argv) {
         Bytes re = yw::readEntry(rb, sp.youkai, idx);
         ng += check(yw::readText(re, *field(sp.youkai, "nickname")) == "テストまる", "ニックネーム (Shift_JIS) が読み戻せる");
         if (has("loaf")) ng += check(yw::formatField(re, *field(sp.youkai, "loaf")) == "超まじめ", "さぼり度 = 超まじめ");
+        if (has("atkLv")) ng += check(yw::readField(re, *field(sp.youkai, "atkLv")) == 7, "こうげきレベル = 7");
         if (has("ai")) ng += check(yw::readField(re, *field(sp.youkai, "ai")) == 3, "せいかく = 3");
         if (has("sc0")) ng += check(yw::readField(re, *field(sp.youkai, "sc0")) == -5, "スポーツクラブ HP = -5 (符号つき)");
         ng += check(yw::readField(re, *field(sp.youkai, "level")) == 42, "レベル = 42");
