@@ -1,6 +1,7 @@
 #include "app.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <dirent.h>
 #include <fstream>
@@ -126,12 +127,34 @@ void run() {
             continue;
         }
         if (stack.back().get() != s) continue;     // 新しい画面が積まれた
+        // 画面が変わったら、少し横から すべり込みながら浮かび上がる (進むときは右から、戻るときは左から)
+        static Scene* shown = nullptr;
+        static size_t shownDepth = 0;
+        static int transT = 99, transDir = 1;
+        if (s != shown) {
+            transDir = stack.size() >= shownDepth ? 1 : -1;
+            transT = 0;
+            shown = s;
+            shownDepth = stack.size();
+        }
+        float k = easeOut(transT / 10.0f);
+        float dx = transDir * 28.0f * (1 - k);
+        int fade = static_cast<int>(220 * (1 - k));
+        if (transT < 99) ++transT;
         Gfx& g = gfx();
         g.beginFrame();
         g.top();
+        g.setView(dx, 0);
         s->drawTop();
+        g.resetView();
+        if (fade > 0) g.rect(0, 0, TOP_W, SCREEN_H, withAlpha(color::cream, fade));
+        drawToast();
         g.bottom();
+        g.setView(dx, 0);
         s->drawBottom();
+        g.resetView();
+        if (fade > 0) g.rect(0, 0, BOTTOM_W, SCREEN_H, withAlpha(color::cream, fade));
+        touchFx();
         g.endFrame();
     }
 }
@@ -160,8 +183,10 @@ bool pickFromTable(const std::string& title, const yw::DataTable& table, uint32_
     }
     yw::ListQuery q;
     std::vector<int> view = yw::applyQuery(rows, q);
+    // 上画面に一覧、下画面に選んでいるもの・決定・検索・並べ替え
     ListView lv;
-    lv.y = 32; lv.h = 186; lv.count = static_cast<int>(view.size());
+    placeOnTop(lv);
+    lv.count = static_cast<int>(view.size());
     for (int k = 0; k < lv.count; ++k)
         if (rows[view[k]].id == id) lv.cursor = k;
     lv.clamp();
@@ -172,22 +197,43 @@ bool pickFromTable(const std::string& title, const yw::DataTable& table, uint32_
         if (r.number >= 0) {
             char n[8];
             std::snprintf(n, sizeof n, "%03d", r.number);
-            g.text(n, x + 6, midY(y, h, sz::rowSub), sz::rowSub, color::inkSoft);
+            g.text(n, x + 8, midY(y, h, sz::rowSub), sz::rowSub, color::inkSoft);
         }
-        g.text(r.name, x + 46, midY(y, h, sz::row), sz::row, r.id == id ? color::changed : color::ink, Left, w - 54);
+        g.text(r.name, x + 50, midY(y, h, sz::row), sz::row, r.id == id ? color::changed : color::ink, Left, w - 60);
+    };
+    PageButtons pages{layout::pageX, layout::cardY, layout::pageW, layout::pageH};
+    Button bOk{3, layout::buttonsY, 102, layout::buttonsH, "決定"}, bSearch{109, layout::buttonsY, 102, layout::buttonsH, "検索"},
+        bSort{215, layout::buttonsY, 102, layout::buttonsH, "並べ替え"};
+    auto drawTopScreen = [&] {
+        Gfx& g = gfx();
+        g.background(true);
+        g.headerBar(title, std::to_string(lv.count) + "件");
+        if (lv.count) lv.draw();
+        else {
+            g.panel(8, 44, 384, 60);
+            g.text("見つかりません", 200, 64, 0.5f, color::ink, Center, 370);
+        }
+        std::string cond = std::string("並び: ") + yw::sortKeyLabel(q.key) + (q.descending ? "・逆順" : "");
+        if (!q.text.empty()) cond += "   検索「" + q.text + "」";
+        statusLine(cond);
+        g.footerHint("A:決定 B:やめる X:名前で探す Y:並べ替え L/R:ページ", true);
     };
     while (frame()) {
-        bool picked = lv.update();
+        lv.update();
+        bool pagedNow = pages.update(lv);
         u32 d = input().down;
         if (d & KEY_B) return false;
-        if ((d & KEY_A) || picked) {
-            if (lv.count == 0) continue;
+        bool decide = (d & KEY_A) || (!pagedNow && (bOk.hit() || cardTapped()));
+        if (decide && lv.count) {
+            lv.flash();
             id = rows[view[lv.cursor]].id;
             return true;
         }
-        if (d & (KEY_Y | KEY_X)) {
-            if (d & KEY_X) inputText("名前の一部", q.text, 20);
-            else sortMenu(q, {yw::SortKey::SaveOrder, yw::SortKey::Number, yw::SortKey::Name, yw::SortKey::Id}, false, "");
+        bool search = (d & KEY_X) || bSearch.hit(), sort = (d & KEY_Y) || bSort.hit();
+        if (search || sort) {
+            if (search) inputText("名前の一部", q.text, 20);
+            else sortMenu(q, {yw::SortKey::SaveOrder, yw::SortKey::Number, yw::SortKey::Name, yw::SortKey::Id}, false, "",
+                          drawTopScreen);
             view = yw::applyQuery(rows, q);
             lv.count = static_cast<int>(view.size());
             lv.cursor = 0;
@@ -196,26 +242,27 @@ bool pickFromTable(const std::string& title, const yw::DataTable& table, uint32_
         Gfx& g = gfx();
         g.beginFrame();
         g.top();
-        g.background(true);
-        g.headerBar(title, std::to_string(lv.count) + "件");
-        g.panel(10, 40, 380, 120);
+        drawTopScreen();
+        drawToast();
+        g.bottom();
+        g.background(false);
+        g.headerBar("選んでいるもの", lv.count ? std::to_string(lv.cursor + 1) + " / " + std::to_string(lv.count) : "", false);
+        card();
+        float cx = layout::cardX + layout::cardW / 2;
         if (lv.count) {
             const yw::ListRow& r = rows[view[lv.cursor]];
-            g.text(r.name, 200, 60, 0.9f, color::ink, Center, 360);
+            g.text(r.name, cx, 62, 0.75f, color::ink, Center, layout::cardW - 16);
             char info[64];
             if (r.number >= 0) std::snprintf(info, sizeof info, "No.%03d   ID %u", r.number, static_cast<unsigned>(r.id));
             else std::snprintf(info, sizeof info, "ID %u", static_cast<unsigned>(r.id));
-            g.text(info, 200, 110, 0.5f, color::inkSoft, Center);
+            if (r.saveIndex >= 0) g.text(info, cx, 104, 0.46f, color::inkSoft, Center, layout::cardW - 16);
+            g.text("タップ または A で決定", cx, 150, 0.44f, color::inkSoft, Center, layout::cardW - 16);
         }
-        std::string cond = std::string("並び: ") + yw::sortKeyLabel(q.key) + (q.descending ? " (逆)" : "");
-        if (!q.text.empty()) cond += "   検索: " + q.text;
-        g.text(cond, 14, 170, 0.48f, color::ink, Left, 372);
-        g.footerHint("A:決定 B:やめる X:名前で探す Y:並べ替え L/R:ページ", true);
-        g.bottom();
-        g.background(false);
-        g.headerBar("選ぶ", "", false);
-        lv.draw();
-        g.footerHint("2回タップで決定", false);
+        pages.draw();
+        bOk.draw(false, color::gold);
+        bSearch.draw(!q.text.empty());
+        bSort.draw();
+        touchFx();
         g.endFrame();
     }
     return false;
@@ -255,11 +302,25 @@ public:
     void drawTop() override {
         Gfx& g = gfx();
         g.background(true);
-        g.headerBar("妖怪ウォッチ セーブエディタ", "v1.0");
-        g.text("妖怪ウォッチ", 200, 68, 1.1f, color::ink, Center);
-        g.text("セーブエディタ", 200, 112, 1.1f, color::header, Center);
-        g.text("by WVYYYVW", 200, 154, 0.5f, color::inkSoft, Center);
-        g.text("編集するゲームを選んでください", 200, 196, 0.55f, color::ink, Center);
+        g.headerBar("妖怪ウォッチ セーブエディタ", "v1.3.0");
+        // タイトルの文字は、ゆっくり上下にゆれる
+        float bob = 3.0f * std::sin(g.frameCount() * 0.05f);
+        g.text("妖怪ウォッチ", 200, 40 + bob, 1.0f, color::ink, Center);
+        g.text("セーブエディタ", 200, 78 + bob, 1.0f, color::header, Center);
+        g.text("by WVYYYVW", 200, 116, 0.46f, color::inkSoft, Center);
+        // 選んでいるゲーム
+        g.panel(16, 140, 368, 74);
+        if (lv.count) {
+            const GameTitle& t = the().titles[lv.cursor];
+            g.text(t.name, 200, 146, 0.62f, color::ink, Center, 350);
+            char info[96];
+            std::snprintf(info, sizeof info, "%016llX   %s   セーブデータ %d 個", static_cast<unsigned long long>(t.titleId),
+                          t.media == MEDIATYPE_GAME_CARD ? "ゲームカード" : "ダウンロード版", static_cast<int>(t.slots.size()));
+            g.text(info, 200, 172, 0.44f, color::inkSoft, Center, 350);
+            g.text("A で このゲームのセーブを選ぶ", 200, 192, 0.44f, color::ink, Center, 350);
+        } else {
+            g.text("編集するゲームが見つかりません", 200, 166, 0.55f, color::ink, Center, 350);
+        }
         g.footerHint("A:決定 Y:探し直す START:終了", true);
     }
     void drawBottom() override {
@@ -311,6 +372,14 @@ public:
         Gfx& g = gfx();
         g.background(true);
         g.headerBar(the().title.name);
+        // 選んでいるセーブデータを大きく
+        auto& slots = the().title.slots;
+        g.panel(20, 44, 360, 120);
+        if (!slots.empty()) {
+            float bob = 2.0f * std::sin(g.frameCount() * 0.08f);
+            g.text("セーブデータ " + std::to_string(slots[cursor]), 200, 70 + bob, 1.0f, color::header, Center, 340);
+            g.text("A または タップ で開きます", 200, 124, 0.5f, color::ink, Center, 340);
+        }
         g.panel(20, 178, 360, 36);
         g.text("保存するときに自動で SD カードにバックアップします", 200, 188, 0.48f, color::ink, Center, 340);
         g.footerHint("A:開く B:戻る", true);
@@ -370,11 +439,11 @@ public:
         items.push_back({"保存する", [this] { saveNow(); }});
     }
     void saveNow() {
-        if (!confirm("保存", "変更をゲームのセーブに書き込みます。\n書き込む前に SD カードへ自動でバックアップします。")) return;
+        if (!confirm("保存", "変更をゲームのセーブに書き込みます。\n書き込む前に SD カードへ自動でバックアップします。", [this] { drawTop(); })) return;
         std::string err;
         if (runWithLoading("保存しています", [&] { return the().writeBack(err); }, true))
-            message("保存しました", "ゲームのセーブに書き込みました。\n\n書き込む前のバックアップ:\n" + backupWhere(the().lastBackup));
-        else message("保存できませんでした", err, nullptr);
+            message("保存しました", "ゲームのセーブに書き込みました。\n\n書き込む前のバックアップ:\n" + backupWhere(the().lastBackup), [this] { drawTop(); });
+        else message("保存できませんでした", err, [this] { drawTop(); });
     }
     void update() override {
         u32 d = input().down;
@@ -392,7 +461,7 @@ public:
         if ((d & KEY_A) || tapped >= 0) items[cursor].second();
         if (d & KEY_START) saveNow();
         if (d & KEY_B) {
-            if (the().dirty && !confirm("戻る", "保存していない変更があります。\n捨てて戻りますか?", nullptr, true)) return;
+            if (the().dirty && !confirm("戻る", "保存していない変更があります。\n捨てて戻りますか?", [this] { drawTop(); }, true)) return;
             done = true;
         }
     }
@@ -407,22 +476,28 @@ public:
         App& a = the();
         g.background(true);
         g.headerBar(a.title.name, "セーブデータ " + std::to_string(a.slot));
-        g.panel(8, 44, 384, 120);
+        // 選んでいる項目を大きく出し、何ができるかを説明する。選び直すと少し弾む
+        if (cursor != shownCursor_) { shownCursor_ = cursor; bump_ = 10; }
+        float s = 0.78f + 0.012f * bump_;
+        if (bump_ > 0) --bump_;
+        g.panel(8, 36, 384, 100);
+        const std::string& name = items[cursor].first;
+        g.text(name, 20, midY(40, 30, s), s, name == "保存する" ? color::header : color::ink, Left, 360);
+        auto lines = wrap(describe(name), 360, 0.46f);
+        for (size_t i = 0; i < lines.size() && i < 3; ++i) g.text(lines[i], 20, 74 + i * 19, 0.46f, color::ink, Left, 360);
+        // セーブの状態
+        g.panel(8, 140, 384, 76, color::cream);
         int owned = 0;
         for (uint32_t i = 0; i < a.specs.youkai.count; ++i)
             if (!yw::entryIsEmpty(a.specs.youkai, yw::readEntry(a.save.body, a.specs.youkai, i))) ++owned;
-        g.text("ともだち妖怪", 20, 54, 0.5f, color::inkSoft);
-        g.text(std::to_string(owned) + " 体", 380, 54, 0.6f, color::ink, Right);
-        g.text("状態", 20, 84, 0.5f, color::inkSoft);
-        g.text(a.dirty ? "保存していない変更あり" : "変更なし", 380, 84, 0.5f, a.dirty ? color::danger : color::ink, Right);
-        g.text("最新のバックアップ (SD カード)", 20, 104, 0.5f, color::inkSoft, Left, 360);
+        g.text("ともだち妖怪", 20, 146, 0.46f, color::inkSoft);
+        g.text(std::to_string(owned) + " 体", 190, 146, 0.5f, color::ink, Right);
+        g.text("状態", 208, 146, 0.46f, color::inkSoft);
+        g.text(a.dirty ? "保存していない変更あり" : "変更なし", 380, 146, 0.48f, a.dirty ? color::danger : color::ink, Right, 130);
+        g.text("最新のバックアップ", 20, 170, 0.44f, color::inkSoft);
         size_t cut = a.lastBackup.rfind('/');
-        if (cut != std::string::npos) {
-            g.text("SD:" + a.lastBackup.substr(0, cut + 1), 20, 124, 0.42f, color::ink, Left, 364);
-            g.text(a.lastBackup.substr(cut + 1), 20, 142, 0.42f, color::ink, Left, 364);
-        } else {
-            g.text("まだありません (保存するときに自動で取ります)", 20, 128, 0.45f, color::ink, Left, 364);
-        }
+        g.text(cut != std::string::npos ? a.lastBackup.substr(cut + 1) : "まだありません (保存するときに自動で取ります)", 20, 190,
+               0.44f, color::ink, Left, 360);
         g.footerHint("A:開く START:保存 B:タイトルへ", true);
     }
     void drawBottom() override {
@@ -435,8 +510,23 @@ public:
         }
     }
 private:
+    // メニューの項目の説明 (上画面に出す)
+    std::string describe(const std::string& name) const {
+        if (name == "妖怪大辞典") return "図鑑番号の順に、見た・ともだちになった を確かめたり変えたりできます。妖怪を選ぶと、その妖怪の一覧へ進みます。";
+        if (name == "ともだち妖怪") return "持っている妖怪の一覧です。レベル・IV・EV・さぼり度・ニックネームなどを変えたり、新しく加えたりできます。";
+        if (name == "プレイヤー") return "お金・ガシャの回数など、プレイヤーの情報を変えます。";
+        if (name == "コード適用") return "コード (8桁 8桁) をセーブに直接書き込みます。SD の 3ds/YokaiEditor/codes/ のコード集も使えます。";
+        if (name == "バックアップ") return "SD カードに取ったバックアップの一覧です。選ぶと、その時点のセーブに戻せます。";
+        if (name == "保存する") return "変更をゲームのセーブに書き込みます。書き込む前に、今のセーブを SD カードへ自動でバックアップします。";
+        const auto& sp = the().specs;
+        for (size_t k = 0; k < sp.listGroup.size(); ++k)
+            if (sp.listGroup[k] == name) return name + " の一覧をまとめています。選ぶと、どの一覧を開くかを選べます。";
+        return name + " の一覧です。個数などを変えたり、新しく加えたりできます。";
+    }
+
     std::vector<std::pair<std::string, std::function<void()>>> items;
     int cursor = 0;
+    int shownCursor_ = -1, bump_ = 0;
 };
 
 std::unique_ptr<Scene> makeMainMenu() { return std::make_unique<MainMenu>(); }
@@ -507,67 +597,118 @@ std::unique_ptr<Scene> makeCheatCode() { return std::make_unique<CheatCode>(); }
 
 // ---- バックアップ ------------------------------------------------------------------------
 
+// バックアップのフォルダ名 ("20261209-153012_before-write") を、日時と理由の表示に分ける
+static std::pair<std::string, std::string> backupLabel(const std::string& dir) {
+    std::string name = dir.substr(dir.rfind('/') + 1);
+    size_t us = name.find('_');
+    std::string when = name.substr(0, us), why = us == std::string::npos ? "" : name.substr(us + 1);
+    if (when.size() == 15 && when[8] == '-')
+        when = when.substr(0, 4) + "/" + when.substr(4, 2) + "/" + when.substr(6, 2) + " " + when.substr(9, 2) + ":" +
+               when.substr(11, 2) + ":" + when.substr(13, 2);
+    if (why == "before-write") why = "保存する前";
+    else if (why == "before-restore") why = "復元する前";
+    else if (why == "manual") why = "手動";
+    else if (why == "open") why = "開いたとき";
+    return {when, why};
+}
+
 class Backups : public Scene {
 public:
-    Backups() { reload(); }
+    Backups() {
+        placeOnTop(lv);
+        lv.drawRow = [this](int i, float x, float y, float w, float h, bool sel) {
+            Gfx& g = gfx();
+            g.rect(x, y, w, h - 1, sel ? color::select : (i % 2 ? color::paper : color::cream));
+            auto [when, why] = backupLabel(list[i]);
+            g.text(when, x + 10, midY(y, h, sz::label), sz::label, color::ink, Left, 240);
+            g.text(why, x + w - 10, midY(y, h, sz::rowSub), sz::rowSub, color::inkSoft, Right, 130);
+        };
+        reload();
+    }
     void reload() {
         list = the().store.listBackups(the().title);
         lv.count = static_cast<int>(list.size());
         lv.clamp();
-        lv.drawRow = [this](int i, float x, float y, float w, float h, bool sel) {
-            Gfx& g = gfx();
-            g.rect(x, y, w, h - 1, sel ? color::select : (i % 2 ? color::paper : color::cream));
-            g.text(list[i].substr(list[i].rfind('/') + 1), x + 8, midY(y, h, sz::label), sz::label, color::ink, Left, w - 16);
-        };
     }
+    PageButtons pageButtons() const { return {layout::pageX, layout::cardY, layout::pageW, layout::pageH}; }
+    Button restoreButton() const { return {3, layout::buttonsY, 154, layout::buttonsH, "これに戻す", lv.count > 0}; }
+    Button backupButton() const { return {163, layout::buttonsY, 154, layout::buttonsH, "今すぐバックアップ"}; }
+
+    void backupNow() {
+        std::string dir, err;
+        if (runWithLoading("バックアップしています", [&] { return the().store.backup(the().title, "manual", dir, err); }))
+            message("バックアップ", "バックアップしました。\n\nバックアップ先:\n" + backupWhere(dir), [this] { drawTop(); });
+        else message("バックアップできませんでした", err, [this] { drawTop(); });
+        reload();
+    }
+
+    void restore() {
+        std::string dir = list[lv.cursor];
+        auto [when, why] = backupLabel(dir);
+        if (!confirm("復元", "このバックアップをゲームのセーブに書き戻しますか?\n今のセーブも自動でバックアップします。\n\n" + when + " (" + why + ")",
+                     [this] { drawTop(); }, true))
+            return;
+        std::string err;
+        if (runWithLoading("復元しています", [&] { return the().store.restore(the().title, dir, err); }, true)) {
+            std::string before = the().store.lastBackupDir;   // 復元する直前の状態のバックアップ
+            std::string where = "\n\n復元する前のセーブのバックアップ:\n" + backupWhere(before);
+            // 戻したセーブを開き直す
+            std::string err2;
+            if (runWithLoading("セーブを開き直しています", [&] { return the().openSlot(the().slot, err2); }))
+                message("復元しました", "バックアップから戻し、セーブを開き直しました。" + where);
+            else message("復元しました", "書き戻しましたが、開き直せませんでした: " + err2 + where);
+        } else {
+            message("復元できませんでした", err);
+        }
+        reload();
+    }
+
     void update() override {
-        bool picked = lv.update();
+        lv.update();
+        if (pageButtons().update(lv)) return;
         u32 d = input().down;
         if (d & KEY_B) { done = true; return; }
-        if (d & KEY_X) {
-            std::string dir, err;
-            if (runWithLoading("バックアップしています", [&] { return the().store.backup(the().title, "manual", dir, err); }))
-                message("バックアップ", "バックアップしました。\n\nバックアップ先:\n" + backupWhere(dir));
-            else message("バックアップできませんでした", err);
-            reload();
-        }
-        if (((d & KEY_A) || picked) && lv.count) {
-            std::string dir = list[lv.cursor];
-            if (!confirm("復元", "このバックアップをゲームのセーブに書き戻しますか?\n今のセーブも自動でバックアップします。\n" + dir,
-                         nullptr, true))
-                return;
-            std::string err;
-            if (runWithLoading("復元しています", [&] { return the().store.restore(the().title, dir, err); }, true)) {
-                std::string before = the().store.lastBackupDir;   // 復元する直前の状態のバックアップ
-                std::string where = "\n\n復元する前のセーブのバックアップ:\n" + backupWhere(before);
-                // 戻したセーブを開き直す (開き直す時にもう一度バックアップを取る)
-                std::string err2;
-                if (runWithLoading("セーブを開き直しています", [&] { return the().openSlot(the().slot, err2); }))
-                    message("復元しました", "バックアップから戻し、セーブを開き直しました。" + where);
-                else message("復元しました", "書き戻しましたが、開き直せませんでした: " + err2 + where);
-            } else {
-                message("復元できませんでした", err);
-            }
-            reload();
+        if ((d & KEY_X) || backupButton().hit()) { backupNow(); return; }
+        if (lv.count && ((d & KEY_A) || restoreButton().hit() || cardTapped())) {
+            lv.flash();
+            restore();
         }
     }
     void drawTop() override {
         Gfx& g = gfx();
         g.background(true);
-        g.headerBar("バックアップ", std::to_string(lv.count) + "件");
-        g.panel(8, 40, 384, 150);
-        auto lines = wrap("保存場所: SD カードの " + SaveStore::backupRoot(the().title) +
-                              "\n\nセーブに書き込む直前 (before-write) と復元の直前 (before-restore) に、"
-                              "セーブ領域のすべてのファイルを自動でコピーしています。",
-                          368, 0.46f);
-        for (int i = 0; i < static_cast<int>(lines.size()) && i < 8; ++i) g.text(lines[i], 16, 48 + i * 17, 0.46f, color::ink);
-        g.footerHint("A:このバックアップから復元 X:今すぐバックアップ B:戻る", true);
+        g.headerBar("バックアップ (新しい順)", std::to_string(lv.count) + "件");
+        if (lv.count) {
+            lv.draw();
+        } else {
+            g.panel(8, 44, 384, 60);
+            g.text("まだバックアップはありません", 200, 64, 0.5f, color::ink, Center, 370);
+        }
+        statusLine("保存場所: SD:" + SaveStore::backupRoot(the().title), color::inkSoft);
+        g.footerHint("A:これに戻す X:今すぐバックアップ B:戻る", true);
     }
     void drawBottom() override {
         Gfx& g = gfx();
         g.background(false);
-        g.headerBar("新しい順", "", false);
-        lv.draw();
+        g.headerBar("選んでいるバックアップ", lv.count ? std::to_string(lv.cursor + 1) + " / " + std::to_string(lv.count) : "",
+                    false);
+        card();
+        float cx = layout::cardX + layout::cardW / 2;
+        if (lv.count) {
+            auto [when, why] = backupLabel(list[lv.cursor]);
+            g.text(when, cx, 44, 0.6f, color::ink, Center, layout::cardW - 16);
+            g.text(why, cx, 70, 0.5f, color::inkSoft, Center, layout::cardW - 16);
+            g.rect(layout::cardX + 8, 94, layout::cardW - 16, 1, color::stripe);
+            auto lines = wrap("選ぶと、ゲームのセーブをこの時点に戻せます。戻す前に、今のセーブも自動でバックアップします。",
+                              layout::cardW - 20, 0.44f);
+            for (size_t i = 0; i < lines.size() && i < 4; ++i)
+                g.text(lines[i], layout::cardX + 10, 102 + i * 18, 0.44f, color::ink, Left, layout::cardW - 20);
+        } else {
+            g.text("「今すぐバックアップ」で作れます", cx, 100, 0.48f, color::inkSoft, Center, layout::cardW - 16);
+        }
+        pageButtons().draw();
+        restoreButton().draw(false, color::rgba(0xFF, 0xE0, 0xDA));
+        backupButton().draw(false, color::gold);
     }
 private:
     std::vector<std::string> list;

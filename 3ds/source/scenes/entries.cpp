@@ -44,30 +44,22 @@ static yw::ListRow makeRow(const yw::EntrySpec& spec, uint32_t i, const yw::Byte
     return r;
 }
 
-// 上画面: 枠の中身を 2 列で表示する
-static void drawEntryDetail(const yw::EntrySpec& spec, const yw::Bytes& e, const yw::PendingEdit* edit, int selField,
-                            const std::string& heading, const std::string& sub) {
+// 下画面の card: 枠の中身の主な項目 (名前・番号と、最初の 5 項目)
+static void drawEntryCard(const yw::EntrySpec& spec, const yw::Bytes& e, const std::string& heading, const std::string& sub) {
     Gfx& g = gfx();
-    g.panel(8, 36, 384, 46);
-    float sw = g.text(sub, 382, 50, 0.48f, color::inkSoft, Right, 110);
-    g.text(heading, 18, 44, 0.66f, color::ink, Left, 364 - sw - 12);
-    // 2 列 × 6 行 = 12 項目ずつ。選んでいる項目があるページを出す
-    constexpr int kPerPage = 12;
-    int pages = (static_cast<int>(spec.fields.size()) + kPerPage - 1) / kPerPage;
-    int page = selField >= 0 ? selField / kPerPage : 0;
-    g.panel(8, 86, 384, 106);
-    if (pages > 1)
-        g.text(std::to_string(page + 1) + "/" + std::to_string(pages), 384, 88, 0.38f, color::inkSoft, Right);
-    for (int shown = 0; shown < kPerPage; ++shown) {
-        size_t k = static_cast<size_t>(page * kPerPage + shown);
-        if (k >= spec.fields.size()) break;
-        const yw::FieldDef& f = spec.fields[k];
-        float x = 14 + (shown % 2) * 190, y = 96 + (shown / 2) * 15.5f;
-        bool ch = edit && edit->changed(f);
-        bool sel = static_cast<int>(k) == selField;
-        if (sel) g.rect(x - 2, y, 186, 15, color::select);
-        float lw = g.text(f.label, x, y + 1, 0.4f, color::inkSoft, Left, 92);
-        g.text(yw::formatField(e, f), x + 180, y + 1, 0.42f, ch ? color::changed : color::ink, Right, 180 - lw - 8);
+    card();
+    float x = layout::cardX + 8, r = layout::cardX + layout::cardW - 8;
+    float sw = g.text(sub, r, 44, 0.46f, color::inkSoft, Right, 90);
+    g.text(heading, x, 40, 0.62f, color::ink, Left, layout::cardW - 20 - sw);
+    g.rect(x, 62, layout::cardW - 16, 1, color::stripe);
+    int shown = 0;
+    for (const yw::FieldDef& f : spec.fields) {
+        if (shown >= 6) break;
+        if (f.label.empty() || f.key == "id" || f.key == "nickname" || f.key == "num1" || f.key == "num2") continue;
+        float y = 68 + shown * 18.5f;
+        float lw = g.text(f.label, x, y, 0.44f, color::inkSoft, Left, 120);
+        g.text(yw::formatField(e, f), r, y, 0.47f, color::ink, Right, layout::cardW - 28 - lw);
+        ++shown;
     }
 }
 
@@ -81,11 +73,12 @@ static bool drawHelpLines(const std::string& help) {
         lines.resize(2);
         lines[1] = lines[1] + " …(X:続き)";
     }
-    for (size_t i = 0; i < lines.size(); ++i) g.text(lines[i], 12, 194 + i * 13, 0.42f, color::ink, Left, 376);
+    for (size_t i = 0; i < lines.size(); ++i) g.text(lines[i], 12, 192 + i * 13, 0.42f, color::ink, Left, 376);
     return more;
 }
 
 // ---- 編集画面 ------------------------------------------------------------------------------
+// 上画面: 項目の一覧。下画面: 選んでいる項目を大きく出し、±・変える・適用 などのボタン
 
 class EntryEditor : public Scene {
 public:
@@ -94,24 +87,16 @@ public:
         edit_ = yw::PendingEdit(spec_, yw::readEntry(the().save.body, *spec_, idx_[0]));
         for (auto& f : spec_->fields)
             if (!f.readOnly) fields_.push_back(&f);
-        actions_ = {"適用する", "元に戻す", "この枠を削除 (00で埋める)"};
-        lv_.count = static_cast<int>(fields_.size() + actions_.size());
+        lv_.count = static_cast<int>(fields_.size());
+        placeOnTop(lv_, layout::wideCardW, 96);
+        lv_.lrPages = false;           // ←→ と L/R は値を変えるのに使う
         lv_.drawRow = [this](int i, float x, float y, float w, float h, bool sel) {
-            if (i < static_cast<int>(fields_.size())) {
-                const yw::FieldDef& f = *fields_[i];
-                fieldRow(x, y, w, h, f.label, yw::formatField(edit_.current(), f), sel, edit_.changed(f));
-            } else {
-                const std::string& a = actions_[i - fields_.size()];
-                Gfx& g = gfx();
-                g.rect(x, y, w, h - 1, sel ? color::select : color::cream);
-                bool danger = a.find("削除") != std::string::npos;
-                g.text(a, x + w / 2, midY(y, h, sz::row), sz::row, danger ? color::danger : color::ink, Center, w - 10);
-            }
+            const yw::FieldDef& f = *fields_[i];
+            fieldRow(x, y, w, h, f.label, yw::formatField(edit_.current(), f), sel, edit_.changed(f));
         };
     }
 
     void editField(const yw::FieldDef& f) {
-        App& a = the();
         long long v = yw::readField(edit_.current(), f);
         switch (f.kind) {
         case yw::FieldKind::Number:
@@ -127,7 +112,7 @@ public:
                 opts.push_back(f.choices[k].label);
                 if (f.choices[k].value == v) cur = static_cast<int>(k);
             }
-            int c = choose(f.label, opts, cur);
+            int c = choose(f.label, opts, cur, [this] { drawTop(); });
             if (c >= 0) edit_.set(f, f.choices[c].value);
             break;
         }
@@ -142,7 +127,6 @@ public:
             break;
         }
         }
-        (void)a;
     }
 
     void apply() {
@@ -153,48 +137,80 @@ public:
             message("一括編集", std::to_string(n) + " 件に、変更した項目だけを書き込みました。");
         } else {
             yw::writeEntry(a.save.body, *spec_, idx_[0], edit_.current());
+            toast("適用しました (保存するとゲームに反映)");
         }
         a.dirty = true;
         edit_ = yw::PendingEdit(spec_, yw::readEntry(a.save.body, *spec_, idx_[0]));
     }
 
-    void update() override {
-        bool picked = lv_.update();
-        Input& in = input();
-        int nf = static_cast<int>(fields_.size());
-        // 数値は ←→ で 1 ずつ、L/R を押しながらで 10 ずつ変えられる
-        if (lv_.cursor < nf && (in.repeat & (KEY_LEFT | KEY_RIGHT)) && fields_[lv_.cursor]->kind == yw::FieldKind::Number) {
-            const yw::FieldDef& f = *fields_[lv_.cursor];
-            long long step = (in.held & (KEY_L | KEY_R)) ? 10 : 1;
-            long long v = yw::readField(edit_.current(), f) + ((in.repeat & KEY_RIGHT) ? step : -step);
-            edit_.set(f, std::clamp(v, f.min, f.max));
+    void removeEntry() {
+        std::string what = idx_.size() > 1 ? std::to_string(idx_.size()) + " 件の枠" : "この枠";
+        if (!confirm("削除", what + "を 00 で埋めます。\nこの操作は保存するまでは取り消せます\n(保存しなければゲームには反映されません)。",
+                     [this] { drawTop(); }, true))
+            return;
+        for (uint32_t i : idx_) {
+            if (isYoukai_ && the().specs.onClearYoukai) the().specs.onClearYoukai(the().save.body, i);
+            yw::clearEntry(the().save.body, *spec_, i);
         }
-        if (in.down & KEY_START) { apply(); return; }
-        if ((in.down & KEY_X) && lv_.cursor < nf && !fields_[lv_.cursor]->help.empty()) {
-            helpText(fields_[lv_.cursor]->label, fields_[lv_.cursor]->help);
+        the().dirty = true;
+        done = true;
+    }
+
+    const yw::FieldDef* current() const {
+        return lv_.cursor < static_cast<int>(fields_.size()) ? fields_[lv_.cursor] : nullptr;
+    }
+
+    // 下画面のボタン
+    std::vector<Button> stepButtons() const {
+        return {{6, 136, 74, 44, "−10"}, {84, 136, 74, 44, "−1"}, {162, 136, 74, 44, "+1"}, {240, 136, 74, 44, "+10"}};
+    }
+    Button changeButton() const {
+        const yw::FieldDef* f = current();
+        std::string l = !f ? "変える" : f->kind == yw::FieldKind::Flag ? "切り替える" : f->kind == yw::FieldKind::Text ? "入力する" : "選ぶ";
+        return {6, 136, 308, 44, l};
+    }
+    Button applyButton() const { return {3, layout::buttonsY, 102, layout::buttonsH, "適用"}; }
+    Button revertButton() const { return {109, layout::buttonsY, 102, layout::buttonsH, "元に戻す"}; }
+    Button deleteButton() const { return {215, layout::buttonsY, 102, layout::buttonsH, "削除"}; }
+
+    void update() override {
+        lv_.update();
+        Input& in = input();
+        const yw::FieldDef* f = current();
+        bool isNum = f && f->kind == yw::FieldKind::Number;
+        // 数値は ←→ で 1 ずつ、L/R を押しながらで 10 ずつ変えられる
+        if (isNum && (in.repeat & (KEY_LEFT | KEY_RIGHT))) {
+            long long step = (in.held & (KEY_L | KEY_R)) ? 10 : 1;
+            long long v = yw::readField(edit_.current(), *f) + ((in.repeat & KEY_RIGHT) ? step : -step);
+            edit_.set(*f, std::clamp(v, f->min, f->max));
+        }
+        if (isNum) {
+            static const int steps[] = {-10, -1, 1, 10};
+            auto bs = stepButtons();
+            for (int k = 0; k < 4; ++k)
+                if (bs[k].hit()) {
+                    long long v = yw::readField(edit_.current(), *f) + steps[k];
+                    edit_.set(*f, std::clamp(v, f->min, f->max));
+                    return;
+                }
+        }
+        if ((in.down & KEY_START) || applyButton().hit()) { apply(); return; }
+        if (revertButton().hit()) { edit_.revert(); return; }
+        if (deleteButton().hit()) { removeEntry(); return; }
+        if ((in.down & KEY_X) && f && !f->help.empty()) {
+            helpText(f->label, f->help);
             return;
         }
         if (in.down & KEY_B) {
-            if (edit_.anyChanged() && !confirm("戻る", "適用していない変更があります。\n捨てて戻りますか?", nullptr, true)) return;
+            if (edit_.anyChanged() && !confirm("戻る", "適用していない変更があります。\n捨てて戻りますか?", [this] { drawTop(); }, true))
+                return;
             done = true;
             return;
         }
-        if (!((in.down & KEY_A) || picked)) return;
-        if (lv_.cursor < nf) { editField(*fields_[lv_.cursor]); return; }
-        const std::string& act = actions_[lv_.cursor - nf];
-        if (act == "適用する") apply();
-        else if (act == "元に戻す") edit_.revert();
-        else if (act.find("削除") != std::string::npos) {
-            std::string what = idx_.size() > 1 ? std::to_string(idx_.size()) + " 件の枠" : "この枠";
-            if (confirm("削除", what + "を 00 で埋めます。\nこの操作は保存するまでは取り消せます\n(保存しなければゲームには反映されません)。",
-                        nullptr, true)) {
-                for (uint32_t i : idx_) {
-                    if (isYoukai_ && the().specs.onClearYoukai) the().specs.onClearYoukai(the().save.body, i);
-                    yw::clearEntry(the().save.body, *spec_, i);
-                }
-                the().dirty = true;
-                done = true;
-            }
+        bool tap = cardTapped(layout::wideCardW, 96) || (!isNum && changeButton().hit());
+        if (f && ((in.down & KEY_A) || tap)) {
+            lv_.flash();
+            editField(*f);
         }
     }
 
@@ -202,22 +218,47 @@ public:
         Gfx& g = gfx();
         g.background(true);
         std::string title = spec_->name + (idx_.size() > 1 ? " (" + std::to_string(idx_.size()) + "件を一括編集)" : "");
-        g.headerBar(title, "枠 " + std::to_string(idx_[0] + 1));
         yw::ListRow r = makeRow(*spec_, idx_[0], edit_.current());
-        int sel = lv_.cursor < static_cast<int>(fields_.size())
-                      ? static_cast<int>(fields_[lv_.cursor] - &spec_->fields[0]) : -1;
-        drawEntryDetail(*spec_, edit_.current(), &edit_, sel, r.name, r.number >= 0 ? "No." + std::to_string(r.number) : "");
+        g.headerBar(title + "  " + r.name, "枠 " + std::to_string(idx_[0] + 1));
+        lv_.draw();
         std::string help;
-        if (lv_.cursor < static_cast<int>(fields_.size())) help = fields_[lv_.cursor]->help;
+        if (const yw::FieldDef* f = current()) help = f->help;
         if (help.empty()) help = edit_.anyChanged() ? "青い項目は、まだ適用していない変更です (START で適用)" : "";
         drawHelpLines(help);
         g.footerHint("A:変える ←→:±1 (L/R+←→:±10) X:説明 START:適用 B:戻る", true);
     }
+
     void drawBottom() override {
         Gfx& g = gfx();
         g.background(false);
-        g.headerBar("項目", edit_.anyChanged() ? "未適用あり" : "", false);
-        lv_.draw();
+        g.headerBar("項目 " + std::to_string(lv_.cursor + 1) + " / " + std::to_string(lv_.count),
+                    edit_.anyChanged() ? "未適用あり" : "", false);
+        const yw::FieldDef* f = current();
+        card(layout::wideCardW, 96);
+        if (f) {
+            bool ch = edit_.changed(*f);
+            g.text(f->label, 14, 40, 0.5f, color::inkSoft, Left, 290);
+            // 値が変わると、少し大きく弾む
+            std::string val = yw::formatField(edit_.current(), *f);
+            if (val != lastVal_) { lastVal_ = val; bump_ = 8; }
+            float s = 0.82f + 0.012f * bump_;
+            if (bump_ > 0) --bump_;
+            g.text(val, 160, midY(58, 44, s), s, ch ? color::changed : color::ink, Center, 296);
+            std::string sub;
+            if (f->kind == yw::FieldKind::Number)
+                sub = "範囲 " + std::to_string(f->min) + "〜" + std::to_string(f->max);
+            if (!f->help.empty()) sub += sub.empty() ? "X:説明を見る" : "   X:説明を見る";
+            g.text(sub, 160, 108, 0.42f, color::inkSoft, Center, 296);
+            if (f->kind == yw::FieldKind::Number) {
+                for (auto& b : stepButtons()) b.draw();
+            } else {
+                changeButton().draw(false, color::gold);
+            }
+        }
+        applyButton().draw(false, edit_.anyChanged() ? color::gold : color::paper);
+        revertButton().draw();
+        Button d = deleteButton();
+        d.draw(false, color::rgba(0xFF, 0xE0, 0xDA));
     }
 
 private:
@@ -226,8 +267,9 @@ private:
     bool isYoukai_;
     yw::PendingEdit edit_;
     std::vector<const yw::FieldDef*> fields_;
-    std::vector<std::string> actions_;
     ListView lv_;
+    std::string lastVal_;
+    int bump_ = 0;
 };
 
 std::unique_ptr<Scene> makeEntryEditor(const yw::EntrySpec* spec, std::vector<uint32_t> idx, bool isYoukai) {
@@ -242,7 +284,7 @@ public:
         : spec_(spec), isYoukai_(isYoukai), filterId_(filterId), title_(std::move(title)) {
         if (title_.empty()) title_ = spec_->name;
         q_.hideEmpty = true;
-        lv_.y = 32; lv_.h = 5 * sz::rowH;
+        placeOnTop(lv_);
         lv_.drawRow = [this](int k, float x, float y, float w, float h, bool sel) {
             const yw::ListRow& r = rows_[view_[k]];
             Gfx& g = gfx();
@@ -299,7 +341,7 @@ public:
                              "妖怪に魂やそうびを持たせたまま追加すると、持ち物が表示されないのに存在する状態になるなど、"
                              "ゲーム内でおかしくなることがあります。\n\n"
                              "そのため追加の前に、すべての妖怪の持ち物 (魂・そうび) を外して空にします。"
-                             "外した物は一覧に残ります。\n\n続けますか?")) {
+                             "外した物は一覧に残ります。\n\n続けますか?", [this] { drawTop(); })) {
             return;
         }
         uint32_t id = filterId_;
@@ -365,10 +407,10 @@ public:
         }
         std::vector<std::string> names;
         for (auto& t : tools) names.push_back(t.label);
-        int c = choose("ツール", names);
+        int c = choose("ツール", names, 0, [this] { drawTop(); });
         if (c < 0) return;
-        if (!confirm(tools[c].label, tools[c].description + "\n実行しますか?", nullptr, true)) return;
-        message(tools[c].label, tools[c].run(a.save.body));
+        if (!confirm(tools[c].label, tools[c].description + "\n実行しますか?", [this] { drawTop(); }, true)) return;
+        message(tools[c].label, tools[c].run(a.save.body), [this] { drawTop(); });
         a.dirty = true;
         reload();
     }
@@ -376,6 +418,8 @@ public:
     void update() override {
         if (needReload_) { reload(); needReload_ = false; }
         bool picked = lv_.update();
+        if (pageButtons().update(lv_)) return;
+        if (lv_.count && cardTapped()) { picked = true; lv_.flash(); }
         Input& in = input();
         u32 d = in.down;
         Button bSort{3, 188, 77, 46, "並べ替え"}, bSearch{82, 188, 77, 46, "検索"},
@@ -386,7 +430,7 @@ public:
             return;
         }
         if ((d & KEY_Y) || bSort.hit()) {
-            if (sortMenu(q_, keys(), false, "")) reload();
+            if (sortMenu(q_, keys(), false, "", [this] { drawTop(); })) reload();
             return;
         }
         if (bSearch.hit()) {
@@ -439,25 +483,41 @@ public:
         for (auto& r : rows_) used += !r.empty;
         g.headerBar(title_, std::to_string(used) + " / " + std::to_string(spec_->count));
         if (lv_.count) {
-            const yw::ListRow& r = rows_[view_[lv_.cursor]];
-            yw::Bytes e = yw::readEntry(the().save.body, *spec_, r.saveIndex);
-            drawEntryDetail(*spec_, e, nullptr, -1, r.name, r.number >= 0 ? "No." + std::to_string(r.number) : "");
+            lv_.draw();
         } else {
-            g.panel(8, 36, 384, 60);
-            g.text(filterId_ ? "まだ持っていません。X または「追加」で加えられます。" : "表示するものがありません。", 200, 56, 0.5f,
+            g.panel(8, 44, 384, 60);
+            g.text(filterId_ ? "まだ持っていません。X または「追加」で加えられます。" : "表示するものがありません。", 200, 64, 0.5f,
                    color::ink, Center, 370);
         }
-        std::string cond = std::string(yw::sortKeyLabel(q_.key)) + (q_.descending ? "・逆順" : "");
-        if (!q_.text.empty()) cond += "  「" + q_.text + "」";
+        std::string cond = std::string("並び: ") + yw::sortKeyLabel(q_.key) + (q_.descending ? "・逆順" : "") + "   " +
+                           std::to_string(lv_.count) + "件";
+        if (!q_.text.empty()) cond += "   検索「" + q_.text + "」";
         if (multi_) cond = "複数選択中: " + std::to_string(marked_.size()) + "件 (A:選ぶ R:全部 START:一括編集)";
-        g.text(cond, 200, 199, 0.44f, multi_ ? color::marked : color::ink, Center, 384);
+        statusLine(cond, multi_ ? color::marked : color::ink);
         g.footerHint(multi_ ? "A:選ぶ R:全部 START:一括編集 B:やめる" : "A:編集 X:追加 Y:並べ替え L:ツール SELECT:複数選択 B:戻る", true);
     }
+    PageButtons pageButtons() const { return {layout::pageX, layout::cardY, layout::pageW, layout::pageH}; }
     void drawBottom() override {
         Gfx& g = gfx();
         g.background(false);
-        g.headerBar(title_, std::to_string(lv_.count) + "件", false);
-        lv_.draw();
+        g.headerBar(multi_ ? "複数選択中 " + std::to_string(marked_.size()) + "件" : "選んでいるもの",
+                    lv_.count ? std::to_string(lv_.cursor + 1) + " / " + std::to_string(lv_.count) : "", false);
+        if (lv_.count) {
+            const yw::ListRow& r = rows_[view_[lv_.cursor]];
+            if (r.empty) {
+                card();
+                g.text("(空き)", layout::cardX + layout::cardW / 2, 80, 0.7f, color::inkSoft, Center);
+                g.text("タップ または A で、ここに追加", layout::cardX + layout::cardW / 2, 120, 0.46f, color::ink, Center, 250);
+            } else {
+                yw::Bytes e = yw::readEntry(the().save.body, *spec_, r.saveIndex);
+                drawEntryCard(*spec_, e, r.name, r.number >= 0 ? "No." + std::to_string(r.number) : "");
+                if (marked_.count(r.saveIndex)) g.rect(layout::cardX + 2, layout::cardY + 2, 5, layout::cardH - 4, color::marked);
+            }
+        } else {
+            card();
+            g.text("「追加」で加えられます", layout::cardX + layout::cardW / 2, 100, 0.5f, color::inkSoft, Center, 250);
+        }
+        pageButtons().draw();
         Button{3, 188, 77, 46, "並べ替え"}.draw();
         Button{82, 188, 77, 46, "検索"}.draw(!q_.text.empty());
         Button{161, 188, 77, 46, multi_ ? "選択終了" : "複数選択"}.draw(multi_);
@@ -487,7 +547,7 @@ class Medallium : public Scene {
 public:
     Medallium() {
         q_.key = yw::SortKey::Number;
-        lv_.y = 32; lv_.h = 5 * sz::rowH;
+        placeOnTop(lv_);
         lv_.drawRow = [this](int k, float x, float y, float w, float h, bool sel) {
             const yw::ListRow& r = rows_[view_[k]];
             Gfx& g = gfx();
@@ -544,11 +604,13 @@ public:
     void update() override {
         if (needReload_) { reload(); needReload_ = false; }
         bool picked = lv_.update();
+        if (pageButtons().update(lv_)) return;
+        if (lv_.count && cardTapped()) { picked = true; lv_.flash(); }
         u32 d = input().down;
         Button bSort{3, 188, 102, 46, "並べ替え"}, bSearch{109, 188, 102, 46, "検索"}, bMark{215, 188, 102, 46, "図鑑を変える"};
         if (d & KEY_B) { done = true; return; }
         if ((d & KEY_Y) || bSort.hit()) {
-            if (sortMenu(q_, {yw::SortKey::Number, yw::SortKey::Name, yw::SortKey::Count}, true, "ともだち")) reload();
+            if (sortMenu(q_, {yw::SortKey::Number, yw::SortKey::Name, yw::SortKey::Count}, true, "ともだち", [this] { drawTop(); })) reload();
             return;
         }
         if ((d & KEY_X) || bSearch.hit()) {
@@ -562,7 +624,7 @@ public:
             App& a = the();
             if (!a.specs.setMedallium) return;
             int c = choose("図鑑の状態: " + r.name, {"見ていない", "見た", "ともだちになった"},
-                           r.flagged ? 2 : r.value ? 1 : 0);
+                           r.flagged ? 2 : r.value ? 1 : 0, [this] { drawTop(); });
             if (c >= 0) {
                 a.specs.setMedallium(a.save.body, r.number, c >= 1, c == 2);
                 a.dirty = true;
@@ -577,7 +639,7 @@ public:
             if (types.size() > 1) {
                 std::vector<std::string> names;
                 for (auto* e : types) names.push_back(e->name);
-                t = choose("どの妖怪?", names);
+                t = choose("どの妖怪?", names, 0, [this] { drawTop(); });
                 if (t < 0) return;
             }
             needReload_ = true;
@@ -591,28 +653,36 @@ public:
         int seen = 0, friends = 0;
         for (auto& r : rows_) { seen += r.value || r.flagged; friends += r.flagged; }
         g.headerBar("妖怪大辞典", "ともだち " + std::to_string(friends) + " / 見た " + std::to_string(seen));
-        if (lv_.count) {
-            const yw::ListRow& r = rows_[view_[lv_.cursor]];
-            g.panel(8, 44, 384, 140);
-            char n[16];
-            std::snprintf(n, sizeof n, "No.%03d", r.number);
-            g.text(n, 20, 52, 0.5f, color::inkSoft);
-            g.text(r.name, 200, 74, 0.8f, color::ink, Center, 360);
-            g.text("図鑑", 20, 112, 0.48f, color::inkSoft);
-            g.text(r.flagged ? "ともだちになった" : r.value ? "見た" : "見ていない", 380, 112, 0.5f, color::ink, Right);
-            g.text("持っている数", 20, 140, 0.48f, color::inkSoft);
-            g.text(std::to_string(r.count) + " 体", 380, 140, 0.5f, color::ink, Right);
-        }
-        std::string cond = std::string(yw::sortKeyLabel(q_.key)) + (q_.descending ? "・逆順" : "");
-        if (!q_.text.empty()) cond += "  「" + q_.text + "」";
-        g.text(cond, 200, 196, 0.44f, color::ink, Center, 384);
+        lv_.draw();
+        std::string cond = std::string("並び: ") + yw::sortKeyLabel(q_.key) + (q_.descending ? "・逆順" : "") + "   " +
+                           std::to_string(lv_.count) + "件";
+        if (!q_.text.empty()) cond += "   検索「" + q_.text + "」";
+        statusLine(cond);
         g.footerHint("A:この妖怪を見る・追加 Y:並べ替え X:検索 SELECT:図鑑を変える", true);
     }
+    PageButtons pageButtons() const { return {layout::pageX, layout::cardY, layout::pageW, layout::pageH}; }
     void drawBottom() override {
         Gfx& g = gfx();
         g.background(false);
-        g.headerBar("図鑑", std::to_string(lv_.count) + "件", false);
-        lv_.draw();
+        g.headerBar("図鑑", lv_.count ? std::to_string(lv_.cursor + 1) + " / " + std::to_string(lv_.count) : "", false);
+        card();
+        if (lv_.count) {
+            const yw::ListRow& r = rows_[view_[lv_.cursor]];
+            float cx = layout::cardX + layout::cardW / 2, x = layout::cardX + 10, rx = layout::cardX + layout::cardW - 10;
+            char n[16];
+            std::snprintf(n, sizeof n, "No.%03d", r.number);
+            g.text(n, x, 42, 0.48f, color::inkSoft);
+            if (r.flagged) g.circle(rx - 8, 50, 8, color::gold);
+            else if (r.value) g.circle(rx - 8, 50, 6, color::inkSoft);
+            g.text(r.value || r.flagged ? r.name : "？？？", cx, 66, 0.75f, color::ink, Center, layout::cardW - 20);
+            g.rect(x, 100, layout::cardW - 20, 1, color::stripe);
+            g.text("図鑑", x, 108, 0.46f, color::inkSoft);
+            g.text(r.flagged ? "ともだちになった" : r.value ? "見た" : "見ていない", rx, 108, 0.5f, color::ink, Right);
+            g.text("持っている数", x, 132, 0.46f, color::inkSoft);
+            g.text(std::to_string(r.count) + " 体", rx, 132, 0.5f, color::ink, Right);
+            g.text("タップ: この妖怪の一覧へ", cx, 160, 0.42f, color::inkSoft, Center, layout::cardW - 20);
+        }
+        pageButtons().draw();
         Button{3, 188, 102, 46, "並べ替え"}.draw();
         Button{109, 188, 102, 46, "検索"}.draw(!q_.text.empty());
         Button{215, 188, 102, 46, "図鑑を変える"}.draw();
@@ -640,14 +710,10 @@ public:
             edits_.emplace_back(specs_[k], yw::readEntry(a.save.body, *specs_[k], 0));
             for (auto& f : specs_[k]->fields) rows_.push_back({k, &f});
         }
-        lv_.count = static_cast<int>(rows_.size()) + 1;
+        lv_.count = static_cast<int>(rows_.size());
+        placeOnTop(lv_, layout::wideCardW, 96);
+        lv_.lrPages = false;               // ←→ と L/R は値を変えるのに使う
         lv_.drawRow = [this](int i, float x, float y, float w, float h, bool sel) {
-            if (i == static_cast<int>(rows_.size())) {
-                Gfx& g = gfx();
-                g.rect(x, y, w, h - 1, sel ? color::select : color::cream);
-                g.text("適用する", x + w / 2, midY(y, h, sz::row), sz::row, color::ink, Center, w - 10);
-                return;
-            }
             auto& r = rows_[i];
             const yw::PendingEdit& e = edits_[r.first];
             fieldRow(x, y, w, h, r.second->label, yw::formatField(e.current(), *r.second), sel, e.changed(*r.second));
@@ -660,57 +726,94 @@ public:
     }
     void apply() {
         App& a = the();
+        if (!anyChanged()) return;
         for (size_t k = 0; k < specs_.size(); ++k) {
             if (!edits_[k].anyChanged()) continue;
             yw::writeEntry(a.save.body, *specs_[k], 0, edits_[k].current());
             edits_[k] = yw::PendingEdit(specs_[k], yw::readEntry(a.save.body, *specs_[k], 0));
             a.dirty = true;
         }
+        toast("適用しました (保存するとゲームに反映)");
     }
+    void revert() {
+        for (auto& e : edits_) e.revert();
+    }
+    void addTo(long long delta) {
+        if (lv_.cursor >= static_cast<int>(rows_.size())) return;
+        auto& r = rows_[lv_.cursor];
+        long long v = yw::readField(edits_[r.first].current(), *r.second) + delta;
+        edits_[r.first].set(*r.second, std::clamp(v, r.second->min, r.second->max));
+    }
+
+    std::vector<Button> stepButtons() const {
+        return {{6, 136, 74, 44, "−1000"}, {84, 136, 74, 44, "−1"}, {162, 136, 74, 44, "+1"}, {240, 136, 74, 44, "+1000"}};
+    }
+    Button inputButton() const { return {3, layout::buttonsY, 102, layout::buttonsH, "入力する"}; }
+    Button applyButton() const { return {109, layout::buttonsY, 102, layout::buttonsH, "適用"}; }
+    Button revertButton() const { return {215, layout::buttonsY, 102, layout::buttonsH, "元に戻す"}; }
+
     void update() override {
-        bool picked = lv_.update();
+        lv_.update();
         Input& in = input();
         int n = static_cast<int>(rows_.size());
         if (lv_.cursor < n && (in.repeat & (KEY_LEFT | KEY_RIGHT))) {
-            auto& r = rows_[lv_.cursor];
             long long step = (in.held & (KEY_L | KEY_R)) ? 1000 : 1;
-            long long v = yw::readField(edits_[r.first].current(), *r.second) + ((in.repeat & KEY_RIGHT) ? step : -step);
-            edits_[r.first].set(*r.second, std::clamp(v, r.second->min, r.second->max));
+            addTo((in.repeat & KEY_RIGHT) ? step : -step);
         }
-        if (in.down & KEY_START) { apply(); return; }
+        static const long long steps[] = {-1000, -1, 1, 1000};
+        auto bs = stepButtons();
+        for (int k = 0; k < 4; ++k)
+            if (bs[k].hit()) { addTo(steps[k]); return; }
+        if ((in.down & KEY_START) || applyButton().hit()) { apply(); return; }
+        if (revertButton().hit()) { revert(); return; }
         if (in.down & KEY_B) {
-            if (anyChanged() && !confirm("戻る", "適用していない変更があります。\n捨てて戻りますか?", nullptr, true)) return;
+            if (anyChanged() && !confirm("戻る", "適用していない変更があります。\n捨てて戻りますか?", [this] { drawTop(); }, true))
+                return;
             done = true;
             return;
         }
-        if (!((in.down & KEY_A) || picked)) return;
-        if (lv_.cursor == n) { apply(); return; }
-        auto& r = rows_[lv_.cursor];
-        long long v = yw::readField(edits_[r.first].current(), *r.second);
-        if (inputNumber(r.second->label, v, r.second->min, r.second->max)) edits_[r.first].set(*r.second, v);
+        if (lv_.cursor >= n) return;
+        if ((in.down & KEY_A) || cardTapped(layout::wideCardW, 96) || inputButton().hit()) {
+            lv_.flash();
+            auto& r = rows_[lv_.cursor];
+            long long v = yw::readField(edits_[r.first].current(), *r.second);
+            if (inputNumber(r.second->label, v, r.second->min, r.second->max)) edits_[r.first].set(*r.second, v);
+        }
     }
     void drawTop() override {
         Gfx& g = gfx();
         g.background(true);
         g.headerBar("プレイヤー", the().title.name);
-        g.panel(8, 44, 384, 140);
-        float y = 54;
-        for (auto& r : rows_) {
-            const yw::PendingEdit& e = edits_[r.first];
-            float lw = g.text(r.second->label, 20, y, 0.5f, color::inkSoft, Left, 220);
-            g.text(yw::formatField(e.current(), *r.second), 380, y, 0.55f, e.changed(*r.second) ? color::changed : color::ink,
-                   Right, 360 - lw - 16);
-            y += 26;
+        lv_.draw();
+        if (lv_.cursor < static_cast<int>(rows_.size())) {
+            auto lines = wrap(rows_[lv_.cursor].second->help, 376, 0.42f);
+            for (size_t i = 0; i < lines.size() && i < 2; ++i)
+                g.text(lines[i], 12, 192 + i * 13, 0.42f, color::ink, Left, 376);
         }
-        if (lv_.cursor < static_cast<int>(rows_.size()))
-            g.text(rows_[lv_.cursor].second->help, 200, 196, 0.44f, color::ink, Center, 384);
         g.footerHint("A:入力 ←→:±1 (L/R+←→:±1000) START:適用 B:戻る", true);
     }
     void drawBottom() override {
         Gfx& g = gfx();
         g.background(false);
-        g.headerBar("その他", anyChanged() ? "未適用あり" : "", false);
-        lv_.draw();
+        g.headerBar("項目 " + std::to_string(lv_.cursor + 1) + " / " + std::to_string(lv_.count),
+                    anyChanged() ? "未適用あり" : "", false);
+        card(layout::wideCardW, 96);
+        if (lv_.cursor < static_cast<int>(rows_.size())) {
+            auto& r = rows_[lv_.cursor];
+            const yw::PendingEdit& e = edits_[r.first];
+            g.text(r.second->label, 14, 40, 0.5f, color::inkSoft, Left, 290);
+            std::string val = yw::formatField(e.current(), *r.second);
+            if (val != lastVal_) { lastVal_ = val; bump_ = 8; }
+            float s = 0.82f + 0.012f * bump_;
+            if (bump_ > 0) --bump_;
+            g.text(val, 160, midY(58, 44, s), s, e.changed(*r.second) ? color::changed : color::ink, Center, 296);
+            g.text("範囲 " + std::to_string(r.second->min) + "〜" + std::to_string(r.second->max) + "   タップで入力", 160, 108,
+                   0.42f, color::inkSoft, Center, 296);
+        }
+        for (auto& b : stepButtons()) b.draw();
+        inputButton().draw();
+        applyButton().draw(false, anyChanged() ? color::gold : color::paper);
+        revertButton().draw();
     }
 
 private:
@@ -718,6 +821,8 @@ private:
     std::vector<yw::PendingEdit> edits_;
     std::vector<std::pair<size_t, const yw::FieldDef*>> rows_;
     ListView lv_;
+    std::string lastVal_;
+    int bump_ = 0;
 };
 
 std::unique_ptr<Scene> makePlayer() { return std::make_unique<PlayerScene>(); }

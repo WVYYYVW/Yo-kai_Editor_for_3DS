@@ -67,6 +67,15 @@ public:
     float text(const std::string& s, float x, float y, float size, u32 c, Align a = Left, float maxW = 0);
     float textWidth(const std::string& s, float size);
 
+    // 線の枠 (中は塗らない)
+    void outline(float x, float y, float w, float h, float t, u32 c);
+
+    // 動き: 画面全体をずらす・(cx, cy) を中心に拡大縮小する。resetView で元に戻す
+    void setView(float dx, float dy, float scale = 1.0f, float cx = 0, float cy = 0);
+    void resetView();
+    // 描いた回数 (アニメーションの時計。1 秒に 60)
+    u32 frameCount() const { return frames_; }
+
     // よく使う部品
     void background(bool topScreen);
     void headerBar(const std::string& title, const std::string& right = "", bool topScreen = true);
@@ -77,7 +86,18 @@ private:
     C3D_RenderTarget* top_ = nullptr;
     C3D_RenderTarget* bottom_ = nullptr;
     C2D_TextBuf buf_ = nullptr;
+    u32 frames_ = 0;
 };
+
+// アニメーション用: 0〜1 を なめらかに (始めは速く、終わりはゆっくり)
+inline float easeOut(float t) {
+    if (t <= 0) return 0;
+    if (t >= 1) return 1;
+    float u = 1 - t;
+    return 1 - u * u * u;
+}
+// 色の透明度を変える (a: 0〜255)
+inline u32 withAlpha(u32 c, int a) { return (c & 0x00FFFFFFu) | (static_cast<u32>(a < 0 ? 0 : a > 255 ? 255 : a) << 24); }
 
 Gfx& gfx();
 

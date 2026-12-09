@@ -27,7 +27,7 @@ APP_DESCRIPTION  := 妖怪ウォッチ2・3 のセーブを 3DS 上で編集
 APP_AUTHOR       := WVYYYVW
 APP_PRODUCT_CODE := CTR-H-YKED
 APP_UNIQUE_ID    := 0xF7E52
-APP_VERSION      := 1.2.0
+APP_VERSION      := 1.3.0
 
 ICON        := assets/icon.png
 SMDH        := assets/icon.smdh
@@ -84,7 +84,7 @@ cia: 3dsx
 	@$(MAKEROM) -f cia -o $(TARGET).cia -elf $(TARGET).elf -rsf $(RSF) -target t -exefslogo \
 		-icon $(SMDH) -banner $(BUILD)/banner.bnr \
 		-DAPP_TITLE=YokaiEditor -DAPP_PRODUCT_CODE=$(APP_PRODUCT_CODE) -DAPP_UNIQUE_ID=$(APP_UNIQUE_ID) \
-		-DAPP_ROMFS=$(ROMFS) -major 1 -minor 2 -micro 0
+		-DAPP_ROMFS=$(ROMFS) -major 1 -minor 3 -micro 0
 	@echo "作成: $(TARGET).cia"
 
 clean:

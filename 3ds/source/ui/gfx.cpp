@@ -30,6 +30,7 @@ void Gfx::exit() {
 }
 
 void Gfx::beginFrame() {
+    ++frames_;
     C2D_TextBufClear(buf_);
     C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
 }
@@ -37,11 +38,29 @@ void Gfx::beginFrame() {
 void Gfx::top() {
     C2D_TargetClear(top_, color::cream);
     C2D_SceneBegin(top_);
+    C2D_ViewReset();
 }
 
 void Gfx::bottom() {
     C2D_TargetClear(bottom_, color::cream);
     C2D_SceneBegin(bottom_);
+    C2D_ViewReset();
+}
+
+void Gfx::setView(float dx, float dy, float scale, float cx, float cy) {
+    C2D_ViewReset();
+    C2D_ViewTranslate(cx + dx, cy + dy);
+    if (scale != 1.0f) C2D_ViewScale(scale, scale);
+    C2D_ViewTranslate(-cx, -cy);
+}
+
+void Gfx::resetView() { C2D_ViewReset(); }
+
+void Gfx::outline(float x, float y, float w, float h, float t, u32 c) {
+    rect(x, y, w, t, c);
+    rect(x, y + h - t, w, t, c);
+    rect(x, y + t, t, h - 2 * t, c);
+    rect(x + w - t, y + t, t, h - 2 * t, c);
 }
 
 void Gfx::endFrame() { C3D_FrameEnd(0); }

@@ -28,13 +28,24 @@ struct Button {
     std::string label;
     bool enabled = true;
     bool hit() const { return enabled && input().tapped(x, y, w, h); }
+    bool pressed() const;          // 指で押している最中
     void draw(bool focused = false, u32 fill = color::paper) const;
 };
 
+// 下画面のタッチの効果 (触れた所から広がる輪)。下画面を描き終える直前に呼ぶ
+void touchFx();
+// 上画面の上から すべり降りて、少しして消える短い知らせ (「適用しました」など)
+void toast(const std::string& text);
+void drawToast();                  // 上画面を描き終える直前に呼ぶ
+
 // 縦の一覧。十字キー・L/R (ページ送り)・タッチ (スクロールとタップ) で動かす
+// onTop = true なら上画面に置く一覧: タッチは下画面の pad の範囲をなぞって動かす (行のタップは無し)
 class ListView {
 public:
     float x = 0, y = 32, w = BOTTOM_W, h = 186, rowH = sz::rowH;
+    bool onTop = false;
+    bool lrPages = true;           // ←→ でもページを送る (←→ で値を変える画面では false)
+    float padX = 0, padY = 32, padW = BOTTOM_W, padH = 150;   // onTop のとき、なぞって動かす下画面の範囲
     int count = 0;
     int cursor = 0;
     int scroll = 0;
@@ -44,7 +55,41 @@ public:
     bool update();
     void draw();
     void clamp();
+    void page(int dir);            // 1 ページ分動かす (-1: 上, 1: 下)
+    void flash() { flash_ = 10; }  // 決定したときに選んでいる行を光らせる
     int visibleRows() const { return static_cast<int>(h / rowH); }
+private:
+    float animY_ = -1;             // カーソルの枠の位置 (なめらかに動かす)
+    int flash_ = 0;
+};
+
+// ---- 上画面に一覧、下画面に「選んでいるもの」と操作ボタン、の画面の配置 ----
+// 上画面: 見出し (0〜31)、一覧 6 行 (32〜188)、状態の行 (192〜218)、操作の案内 (220〜)
+// 下画面: 見出し、選んでいるものの枠 (card)、▲▼ (page)、いちばん下にボタンの行 (188〜)
+namespace layout {
+constexpr float topRowH = 26;
+constexpr int topRows = 6;
+constexpr float statusY = 194;
+constexpr float cardX = 6, cardY = 36, cardW = 270, cardH = 146;     // ▲▼ がある画面の枠
+constexpr float wideCardW = 308;                                      // ▲▼ が無い画面の枠
+constexpr float pageX = 280, pageW = 34, pageH = 71;
+constexpr float buttonsY = 188, buttonsH = 46;
+}  // namespace layout
+// 一覧を上画面に置く (下画面の card の範囲をなぞると動く)
+void placeOnTop(ListView& lv, float padW = layout::cardW, float padH = layout::cardH);
+// 上画面の状態の行 (並べ方・検索 など)
+void statusLine(const std::string& s, u32 c = color::ink);
+// 下画面の card を描く (中身は呼び出し側で描く)。押している間は少し沈む
+void card(float w = layout::cardW, float h = layout::cardH);
+// card がタップされた (決定と同じに扱う)
+bool cardTapped(float w = layout::cardW, float h = layout::cardH);
+
+// 上画面の一覧を、下画面から動かすための ▲▼ ボタン (x, y から縦に並べる。高さ h ずつ)
+struct PageButtons {
+    float x, y, w, h;
+    // 押されたら一覧を動かす。戻り値: どちらかが押された
+    bool update(ListView& lv) const;
+    void draw() const;
 };
 
 // 1 行の項目欄 (ラベル: 値)。changed なら未適用の変更として青く強調する
