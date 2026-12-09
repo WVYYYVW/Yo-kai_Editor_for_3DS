@@ -238,11 +238,8 @@ public:
         if (f) {
             bool ch = edit_.changed(*f);
             g.text(f->label, 14, 40, 0.5f, color::inkSoft, Left, 290);
-            // 値が変わると、少し大きく弾む
             std::string val = yw::formatField(edit_.current(), *f);
-            if (val != lastVal_) { lastVal_ = val; bump_ = 8; }
-            float s = 0.82f + 0.012f * bump_;
-            if (bump_ > 0) --bump_;
+            const float s = 0.82f;
             g.text(val, 160, midY(58, 44, s), s, ch ? color::changed : color::ink, Center, 296);
             std::string sub;
             if (f->kind == yw::FieldKind::Number)
@@ -268,8 +265,6 @@ private:
     yw::PendingEdit edit_;
     std::vector<const yw::FieldDef*> fields_;
     ListView lv_;
-    std::string lastVal_;
-    int bump_ = 0;
 };
 
 std::unique_ptr<Scene> makeEntryEditor(const yw::EntrySpec* spec, std::vector<uint32_t> idx, bool isYoukai) {
@@ -805,9 +800,7 @@ public:
             const yw::PendingEdit& e = edits_[r.first];
             g.text(r.second->label, 14, 40, 0.5f, color::inkSoft, Left, 290);
             std::string val = yw::formatField(e.current(), *r.second);
-            if (val != lastVal_) { lastVal_ = val; bump_ = 8; }
-            float s = 0.82f + 0.012f * bump_;
-            if (bump_ > 0) --bump_;
+            const float s = 0.82f;
             g.text(val, 160, midY(58, 44, s), s, e.changed(*r.second) ? color::changed : color::ink, Center, 296);
             g.text("範囲 " + std::to_string(r.second->min) + "〜" + std::to_string(r.second->max) + "   タップで入力", 160, 108,
                    0.42f, color::inkSoft, Center, 296);
@@ -823,8 +816,6 @@ private:
     std::vector<yw::PendingEdit> edits_;
     std::vector<std::pair<size_t, const yw::FieldDef*>> rows_;
     ListView lv_;
-    std::string lastVal_;
-    int bump_ = 0;
 };
 
 std::unique_ptr<Scene> makePlayer() { return std::make_unique<PlayerScene>(); }

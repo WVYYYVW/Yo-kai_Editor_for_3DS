@@ -438,10 +438,8 @@ public:
         Gfx& g = gfx();
         g.background(true);
         g.headerBar("妖怪ウォッチ セーブエディタ", "v1.3.0");
-        // タイトルの文字は、ゆっくり上下にゆれる
-        float bob = 3.0f * std::sin(g.frameCount() * 0.05f);
-        g.text("妖怪ウォッチ", 200, 40 + bob, 1.0f, color::ink, Center);
-        g.text("セーブエディタ", 200, 78 + bob, 1.0f, color::header, Center);
+        g.text("妖怪ウォッチ", 200, 40, 1.0f, color::ink, Center);
+        g.text("セーブエディタ", 200, 78, 1.0f, color::header, Center);
         g.text("by WVYYYVW", 200, 116, 0.46f, color::inkSoft, Center);
         // 選んでいるゲーム
         g.panel(16, 140, 368, 74);
@@ -512,8 +510,7 @@ public:
         auto& slots = the().title.slots;
         g.panel(20, 44, 360, 120);
         if (!slots.empty()) {
-            float bob = 2.0f * std::sin(g.frameCount() * 0.08f);
-            g.text("セーブデータ " + std::to_string(slots[cursor]), 200, 70 + bob, 1.0f, color::header, Center, 340);
+            g.text("セーブデータ " + std::to_string(slots[cursor]), 200, 70, 1.0f, color::header, Center, 340);
             g.text("A または タップ で開きます", 200, 124, 0.5f, color::ink, Center, 340);
         }
         g.panel(20, 178, 360, 36);
@@ -612,10 +609,8 @@ public:
         App& a = the();
         g.background(true);
         g.headerBar(a.title.name, "セーブデータ " + std::to_string(a.slot));
-        // 選んでいる項目を大きく出し、何ができるかを説明する。選び直すと少し弾む
-        if (cursor != shownCursor_) { shownCursor_ = cursor; bump_ = 10; }
-        float s = 0.78f + 0.012f * bump_;
-        if (bump_ > 0) --bump_;
+        // 選んでいる項目を大きく出し、何ができるかを説明する
+        const float s = 0.78f;
         g.panel(8, 36, 384, 100);
         const std::string& name = items[cursor].first;
         g.text(name, 20, midY(40, 30, s), s, name == "保存する" ? color::header : color::ink, Left, 360);
@@ -662,7 +657,6 @@ private:
 
     std::vector<std::pair<std::string, std::function<void()>>> items;
     int cursor = 0;
-    int shownCursor_ = -1, bump_ = 0;
 };
 
 std::unique_ptr<Scene> makeMainMenu() { return std::make_unique<MainMenu>(); }
