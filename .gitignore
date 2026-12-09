@@ -5,6 +5,8 @@ build/
 *.cia
 *.elf
 *.smdh
+# アイコン (tools/make_smdh.py で作る。日本語のタイトルを文字化けさせないため、作ったものを入れておく)
+!3ds/assets/icon.smdh
 *.map
 # セーブデータは入れない
 *.yw

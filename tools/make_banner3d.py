@@ -35,24 +35,29 @@ os.makedirs(out, exist_ok=True)
 
 RED, RED_DARK, GOLD, CREAM, INK, WHITE = (217, 58, 38), (142, 30, 18), (242, 177, 27), (255, 244, 220), (59, 36, 24), (255, 255, 255)
 
-# HOME メニューのカメラ (pycgfx の banner-camera.gltf): z=44.786 から縦 30 度で見る。
-# z=0 の面では 横 40 × 縦 24 (x -20〜20, y -11〜13) が上画面いっぱい (1 単位 = 10 ピクセル)
-SCREEN_W, SCREEN_H, CENTER_Y = 40.0, 24.0, 1.0
+# 大きさと位置は、bannertool が静止画のバナーに使う板 (横 26 × 縦 13、x -13〜13、y -7.5〜5.5、z=0) に合わせる。
+# HOME メニューでバナーが出る範囲はここで、これより大きいと画面からはみ出して表示が崩れる。
+# (カメラは z=44.786 から縦 30 度で見るので、z=0 では 1 単位 ≒ 10 ピクセル)
+PANEL_W, PANEL_H, CENTER_Y = 26.0, 13.0, -1.0
+HEADER = 2.6                  # 上の赤い帯の高さ (単位)
+BODY_Y = CENTER_Y - HEADER / 2   # 帯の下の部分の真ん中
 LOOP = 2.4          # 動きの 1 周 (秒)
 STEPS = 24          # 1 周あたりのキーの数 (間は直線でつなぐ)
 
 # ---- 絵 (テクスチャ。3DS の決まりで辺は 2 の累乗、256 以下) ---------------------------------------
 font = lambda size: ImageFont.truetype(font_path, size)
 
-# 背景: 400x240 で描いてから 256x128 に縮める (板に貼ると元の比率に戻る)
-bg = Image.new('RGB', (800, 480), CREAM)
+# 背景: 26×13 の板に貼る 2:1 の絵 (512x256 で描いて 256x128 に縮める)
+hp = int(512 * HEADER / PANEL_W)     # 帯の高さ (ピクセル)
+bg = Image.new('RGB', (512, 256), CREAM)
 d = ImageDraw.Draw(bg)
-for x in range(-480, 800, 64):
-    d.line((x, 480, x + 480, 0), fill=(247, 230, 196), width=18)
-d.rectangle((0, 0, 800, 76), fill=RED)
-d.rectangle((0, 76, 800, 84), fill=RED_DARK)
-d.rectangle((0, 84, 800, 90), fill=GOLD)
-d.text((400, 40), 'YO-KAI SAVE EDITOR', font=font(40), fill=WHITE, anchor='mm')
+for x in range(-256, 512, 40):
+    d.line((x, 256, x + 256, 0), fill=(247, 230, 196), width=12)
+d.rectangle((0, 0, 512, hp - 8), fill=RED)
+d.rectangle((0, hp - 8, 512, hp - 3), fill=RED_DARK)
+d.rectangle((0, hp - 3, 512, hp), fill=GOLD)
+d.text((256, (hp - 8) // 2), 'YO-KAI SAVE EDITOR', font=font(30), fill=WHITE, anchor='mm')
+d.rectangle((0, 0, 511, 255), outline=INK, width=4)
 bg.resize((256, 128), Image.LANCZOS).save(os.path.join(out, 'bg.png'))
 
 # キャラクター: 角を丸めて縁取り
@@ -100,19 +105,19 @@ def quat_z(deg):
 
 def chara_t(t):
     p = 2 * math.pi * t / LOOP
-    return [-10.5, CENTER_Y - 1.6 + 0.7 * math.sin(p), 1.0]
+    return [-7.4, BODY_Y + 0.3 * math.sin(p), 0.3]
 
 
 def chara_r(t):
-    return quat_z(4.0 * math.sin(2 * math.pi * t / LOOP + math.pi / 2))
+    return quat_z(3.0 * math.sin(2 * math.pi * t / LOOP + math.pi / 2))
 
 
 def title_s(t):
-    k = 1.0 + 0.05 * math.sin(2 * math.pi * t / LOOP * 2)    # 1 周に 2 回
+    k = 1.0 + 0.04 * math.sin(2 * math.pi * t / LOOP * 2)    # 1 周に 2 回
     return [k, k, 1.0]
 
 
-STARS = [(-18.0, 4.5, 0.0), (-3.2, 6.8, 1 / 3), (-4.2, -7.6, 2 / 3)]   # 位置と、ずらす割合
+STARS = [(-11.6, 2.2, 0.0), (-3.0, 1.6, 1 / 3), (-3.4, -6.4, 2 / 3)]   # 板の中心からの位置と、ずらす割合
 
 
 def star_s(phase):
@@ -164,6 +169,8 @@ def quad(w, h):
     return {'attributes': {'POSITION': p, 'NORMAL': n, 'TEXCOORD_0': u}, 'indices': i}
 
 
+CHARA, TITLE_W, STAR = 9.0, 13.6, 2.4
+TITLE_POS = [5.8, BODY_Y]
 images = ['bg.png', 'chara.png', 'title.png', 'star.png']
 materials = [
     {'name': 'bg', 'pbrMetallicRoughness': {'baseColorTexture': {'index': 0}, 'metallicFactor': 0, 'roughnessFactor': 1}},
@@ -172,19 +179,19 @@ materials = [
     {'name': 'star', 'alphaMode': 'BLEND', 'pbrMetallicRoughness': {'baseColorTexture': {'index': 3}, 'metallicFactor': 0, 'roughnessFactor': 1}},
 ]
 meshes = [
-    {'name': 'bg', 'primitives': [dict(quad(SCREEN_W + 2, SCREEN_H + 1.2), material=0)]},
-    {'name': 'chara', 'primitives': [dict(quad(15.0, 15.0), material=1)]},
-    {'name': 'title', 'primitives': [dict(quad(20.0, 10.0), material=2)]},
-    {'name': 'star', 'primitives': [dict(quad(3.4, 3.4), material=3)]},
+    {'name': 'bg', 'primitives': [dict(quad(PANEL_W, PANEL_H), material=0)]},
+    {'name': 'chara', 'primitives': [dict(quad(CHARA, CHARA), material=1)]},
+    {'name': 'title', 'primitives': [dict(quad(TITLE_W, TITLE_W / 2), material=2)]},
+    {'name': 'star', 'primitives': [dict(quad(STAR, STAR), material=3)]},
 ]
 nodes = [
     {'name': 'root', 'children': [1, 2, 3, 4, 5, 6]},
     {'name': 'bg', 'mesh': 0, 'translation': [0, CENTER_Y, 0]},
     {'name': 'chara', 'mesh': 1, 'translation': chara_t(0)},
-    {'name': 'title', 'mesh': 2, 'translation': [8.6, CENTER_Y - 1.4, 1.5]},
+    {'name': 'title', 'mesh': 2, 'translation': TITLE_POS + [0.4]},
 ]
 for k, (sx, sy, ph) in enumerate(STARS):
-    nodes.append({'name': 'star%d' % k, 'mesh': 3, 'translation': [sx, CENTER_Y + sy, 2.0 + 0.1 * k]})
+    nodes.append({'name': 'star%d' % k, 'mesh': 3, 'translation': [sx, CENTER_Y + sy, 0.5 + 0.05 * k]})
 
 # 動きのキー
 t_acc = add(struct.pack('<%df' % len(times), *times), FLOAT, len(times), 'SCALAR', None, ([0.0], [LOOP]))
@@ -240,23 +247,23 @@ if preview:
         if rot_deg:
             im = im.rotate(rot_deg, resample=Image.BICUBIC, expand=True)
         cx = 200 + pos[0] * PX
-        cy = 120 - (pos[1] - CENTER_Y) * PX
+        cy = 120 - (pos[1] - 1.0) * PX          # カメラの高さ y=1 が画面の真ん中
         canvas.alpha_composite(im, (int(cx - im.width / 2), int(cy - im.height / 2)))
 
     frames = []
-    big_bg = bg.resize((420, 252), Image.LANCZOS).convert('RGBA')
+    big_bg = bg.resize((int(PANEL_W * PX), int(PANEL_H * PX)), Image.LANCZOS).convert('RGBA')
     for i in range(48):
         t = LOOP * i / 48
-        cv = Image.new('RGBA', (400, 240))
-        cv.alpha_composite(big_bg, (-10, -6))
+        cv = Image.new('RGBA', (400, 240), (205, 205, 205, 255))      # まわりは HOME メニューの地の色の目安
+        place(cv, big_bg, PANEL_W, PANEL_H, [0, CENTER_Y])
         q = chara_r(t)
-        place(cv, chara, 15, 15, chara_t(t), math.degrees(2 * math.atan2(q[2], q[3])))
-        place(cv, title, 20, 10, [8.6, CENTER_Y - 1.4], 0, title_s(t))
+        place(cv, chara, CHARA, CHARA, chara_t(t), math.degrees(2 * math.atan2(q[2], q[3])))
+        place(cv, title, TITLE_W, TITLE_W / 2, TITLE_POS, 0, title_s(t))
         for (sx, sy, ph) in STARS:
             s = star_s(ph)(t)
             if s[0] > 0.01:
                 qs = star_r(ph)(t)
-                place(cv, st, 3.4, 3.4, [sx, CENTER_Y + sy], math.degrees(2 * math.atan2(qs[2], qs[3])), s)
+                place(cv, st, STAR, STAR, [sx, CENTER_Y + sy], math.degrees(2 * math.atan2(qs[2], qs[3])), s)
         frames.append(cv.convert('RGB'))
     frames[0].save(preview, save_all=True, append_images=frames[1:], duration=int(LOOP * 1000 / 48), loop=0)
     print('preview:', preview)
