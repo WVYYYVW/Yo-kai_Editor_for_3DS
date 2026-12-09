@@ -147,6 +147,8 @@ Editor 2 にあったツール (一覧で L を押します):
 - アイコンとタイトル (`3ds/assets/icon.smdh`) は `tools/make_smdh.py` で作ったものを使います。
   日本語のタイトルをコマンドラインで渡すと、Windows では文字化けすることがあるためです。
   アイコンとバナーの絵 (`3ds/assets/icon.png`、`banner.png`) は、`3ds/assets/src/icon_source.png` から `tools/make_assets.py` で作ります。
+  バナーは暗い無地に絵と英字の題字を置いたミニマルな絵で、題字のフォントは Ubuntu (Ubuntu Font Licence、WSL の `/usr/share/fonts/truetype/ubuntu/` にあるもの) です。
+  `python tools/make_assets.py 3ds/assets - <Ubuntu フォントのフォルダ>`
 - HOME メニューでアプリを選んだときに鳴る曲 (`3ds/assets/banner.wav`、約 2.9 秒) は、このアプリのために作った静かな曲で、`tools/make_banner_sound.py` で作ります。
 
 ### 動くバナー (HOME メニューでアプリを選んだときの上画面)

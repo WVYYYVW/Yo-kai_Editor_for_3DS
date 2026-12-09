@@ -1,20 +1,15 @@
-"""CIA 用のアイコン (48x48) ・バナー画像 (256x128) ・バナー音 (無音の WAV) を作る。
-アイコンとバナーの絵は assets/src/icon_source.png から作る。
+"""CIA 用のアイコン (48x48) とバナー画像 (256x128) を作る。絵は assets/src/icon_source.png から作る。
+(バナーの音は tools/make_banner_sound.py で作る)
 
-usage: python make_assets.py <出力フォルダ (3ds/assets)> [日本語フォントのパス]
+usage: python make_assets.py <出力フォルダ (3ds/assets)> [使わない (前の版の日本語フォント)] [Ubuntu フォントのフォルダ]
 """
 import os
-import struct
 import sys
-import wave
 
 from PIL import Image, ImageDraw, ImageFont
 
 out = sys.argv[1]
-font_path = sys.argv[2] if len(sys.argv) > 2 else 'C:/Windows/Fonts/meiryob.ttc'
 os.makedirs(out, exist_ok=True)
-
-RED, RED_DARK, GOLD, CREAM, INK, WHITE = (217, 58, 38), (142, 30, 18), (242, 177, 27), (255, 244, 220), (59, 36, 24), (255, 255, 255)
 
 
 # アイコンの元の絵 (assets/src/icon_source.png)。キャラクターの全身が入るように切り抜く
@@ -25,31 +20,52 @@ picture = Image.open(SRC).convert('RGB').crop(CROP)
 # アイコン 48x48
 picture.resize((48, 48), Image.LANCZOS).save(os.path.join(out, 'icon.png'))
 
-# バナー 256x128
-banner = Image.new('RGBA', (256 * 2, 128 * 2), CREAM + (255,))
+# バナー 256x128 (HOME メニューの上画面に出る絵)。暗い無地に、左に絵、右に英字の題字と赤い細線
+# 題字のフォントは Ubuntu (Ubuntu Font Licence)。2 倍の大きさで描いて縮める
+LATIN = sys.argv[3] if len(sys.argv) > 3 else '/usr/share/fonts/truetype/ubuntu/'
+BG_TOP, BG_BOTTOM, EDGE, INK, INK_SOFT, ACCENT = (24, 27, 33), (12, 14, 17), (52, 57, 67), (232, 234, 237), (138, 144, 154), (229, 72, 77)
+W2, H2 = 512, 256
+banner = Image.new('RGBA', (W2, H2))
+px = banner.load()
+for y in range(H2):
+    for x in range(W2):
+        k = min(1.0, (y / H2) * 0.75 + (x / W2) * 0.25)
+        px[x, y] = tuple(int(a + (b - a) * k) for a, b in zip(BG_TOP, BG_BOTTOM)) + (255,)
 d = ImageDraw.Draw(banner)
-for x in range(-256, 512, 48):
-    d.line((x, 256, x + 256, 0), fill=(247, 230, 196), width=12)
-d.rectangle((0, 0, 512, 56), fill=RED)
-d.rectangle((0, 56, 512, 62), fill=RED_DARK)
-d.rectangle((0, 62, 512, 66), fill=GOLD)
-# 左に元の絵を、縁取りした角丸の枠で置く
-pic = picture.resize((180, 180), Image.LANCZOS)
+# 絵: 角の小さい四角に入れ、細い線で囲む
+SIDE = 176
+pic = picture.resize((SIDE, SIDE), Image.LANCZOS)
 mask = Image.new('L', pic.size, 0)
-ImageDraw.Draw(mask).rounded_rectangle((0, 0, 179, 179), radius=22, fill=255)
-d.rounded_rectangle((12, 70, 202, 250), radius=26, fill=INK)
-banner.paste(pic, (17, 70 + 5 - 0), mask)
-font_big = ImageFont.truetype(font_path, 40)
-font_small = ImageFont.truetype(font_path, 26)
-d.text((256, 28), 'YO-KAI SAVE EDITOR', font=font_small, fill=WHITE, anchor='mm')
-d.text((360, 140), '妖怪ウォッチ', font=font_big, fill=INK, anchor='mm')
-d.text((360, 196), 'セーブエディタ', font=font_big, fill=RED, anchor='mm')
-banner.resize((256, 128), Image.LANCZOS).save(os.path.join(out, 'banner.png'))
+ImageDraw.Draw(mask).rounded_rectangle((0, 0, SIDE - 1, SIDE - 1), radius=12, fill=255)
+PX, PY = 36, (H2 - SIDE) // 2
+banner.paste(pic, (PX, PY), mask)
+d.rounded_rectangle((PX - 1, PY - 1, PX + SIDE, PY + SIDE), radius=13, outline=EDGE, width=2)
+# 題字
+f_title = ImageFont.truetype(os.path.join(LATIN, 'Ubuntu-M.ttf'), 50)
 
-# バナー音 (0.5 秒の無音)
-with wave.open(os.path.join(out, 'banner.wav'), 'wb') as w:
-    w.setnchannels(1)
-    w.setsampwidth(2)
-    w.setframerate(22050)
-    w.writeframes(b'\0\0' * 11025)
+
+def fit(name, size, text, width):
+    """幅に収まるまで文字を小さくする"""
+    while size > 8:
+        f = ImageFont.truetype(os.path.join(LATIN, name), size)
+        if d.textlength(text, font=f) <= width:
+            return f
+        size -= 1
+    return f
+
+
+def spaced(x, y, text, font, fill, track):
+    for ch in text:
+        d.text((x, y), ch, font=font, fill=fill)
+        x += d.textlength(ch, font=font) + track
+
+
+TX = 250
+d.rectangle((TX, 70, TX + 3, 150), fill=ACCENT)
+spaced(TX + 18, 62, 'YO-KAI', f_title, INK, 4)
+spaced(TX + 18, 112, 'EDITOR', f_title, INK, 4)
+SUB, SMALL = 'Save editor', 'YO-KAI WATCH 2 / 3 / Blasters'
+d.text((TX + 18, 176), SUB, font=fit('Ubuntu-L.ttf', 22, SUB, W2 - TX - 36), fill=INK_SOFT)
+d.text((TX + 18, 204), SMALL, font=fit('Ubuntu-R.ttf', 17, SMALL, W2 - TX - 36), fill=INK_SOFT)
+banner.resize((256, 128), Image.LANCZOS).save(os.path.join(out, 'banner.png'))
 print('ok')
