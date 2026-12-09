@@ -10,9 +10,12 @@
 namespace app {
 
 const std::vector<KnownTitle>& knownTitles() {
-    // 0004000000155100: 妖怪ウォッチ2 真打 (日本版)。使用者の環境で確認済み
+    // タイトル ID = 0x00040000_00000000 | (固有 ID << 8)。固有 ID は使用者の SD (Checkpoint のフォルダ名) で確認したもの。
+    // ここに無いタイトルでも head.yw と game*.yw があれば一覧に出し、開くときに中身から種類を判定する
     static const std::vector<KnownTitle> t = {
+        {0x000400000012F900ULL, "妖怪ウォッチ2 元祖", yw::Game::YW2},
         {0x0004000000155100ULL, "妖怪ウォッチ2 真打", yw::Game::YW2},
+        {0x00040000001AF400ULL, "妖怪ウォッチ3 スキヤキ", yw::Game::YW3},
     };
     return t;
 }

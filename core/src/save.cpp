@@ -1,6 +1,7 @@
 #include "ywcore/save.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <functional>
 #include <map>
@@ -129,13 +130,27 @@ Bytes SaveBody::withHeaderFooter(uint32_t id) const {
 static const uint8_t kYW2Order[16] = {0x01, 0x03, 0x0b, 0x0f, 0x10, 0x11, 0x02, 0x07,
                                       0x08, 0x0c, 0x0d, 0x0e, 0x12, 0x14, 0x15, 0x00};
 
+// 妖怪ウォッチ3 の既定の順 (Editor 3: .rdata 0x45cc6c の 22 バイト)。docs/spec_yw3_save.md §5.3
+static const uint8_t kYW3Order[22] = {1, 3, 11, 15, 17, 2, 23, 24, 35, 7, 8, 29, 12, 13, 14, 18, 20, 21, 32, 33, 34, 41};
+
 void SaveBody::reorder(std::vector<Section*>& order) const {
     // ゲームと同じく、セクション 1 と 7 (見出し・末尾込み) の CRC32 を種にした乱数で並びを混ぜる
-    std::vector<uint8_t> ids(kYW2Order, kYW2Order + 16);
     Xorshift r1(crc32(withHeaderFooter(0x01)));
     Xorshift r7(crc32(withHeaderFooter(0x07)));
-    for (uint32_t i = 5; i > 0; --i) std::swap(ids[r1.next(i + 1) + 1], ids[i + 1]);
-    for (uint32_t i = 6; i > 0; --i) std::swap(ids[r7.next(i + 1) + 8], ids[i + 8]);
+    std::vector<uint8_t> ids;
+    if (game == Game::YW2) {
+        ids.assign(kYW2Order, kYW2Order + 16);
+        for (uint32_t i = 5; i > 0; --i) std::swap(ids[r1.next(i + 1) + 1], ids[i + 1]);
+        for (uint32_t i = 6; i > 0; --i) std::swap(ids[r7.next(i + 1) + 8], ids[i + 8]);
+    } else {
+        // 妖怪ウォッチ3 (Editor 3: 0x4239a0)。添字 0 (セクション 1) と 9 (セクション 7) は動かさない
+        ids.assign(kYW3Order, kYW3Order + 22);
+        for (uint32_t i = 7; i > 0; --i) std::swap(ids[r1.next(i + 1) + 1], ids[i + 1]);
+        for (uint32_t i = 11; i > 0; --i) std::swap(ids[r7.next(i + 1) + 10], ids[i + 10]);
+        // セクション 0xF2 の先頭 1 バイトが 4 以上なら、42 も末尾へ
+        if (const Section* f2 = find(0xF2))
+            if (f2->size > 0 && data_[f2->offset] >= 4) ids.push_back(42);
+    }
     for (uint8_t id : ids)
         if (const Section* s = find(id)) order.push_back(const_cast<Section*>(s));
 }
@@ -148,7 +163,7 @@ Bytes SaveBody::serialize(bool shuffle) const {
     std::map<const Section*, std::vector<const Section*>> kids;
     for (const Section* s : all())
         for (auto& c : s->children) kids[s].push_back(c.get());
-    if (shuffle && game == Game::YW2) {
+    if (shuffle) {
         std::vector<Section*> order;
         reorder(order);
         for (Section* s : order) {                       // 指定順に、親の子の末尾へ移す
@@ -179,31 +194,57 @@ Bytes SaveBody::serialize(bool shuffle) const {
 // 真打、元祖・本家 1.x の固定の鍵 (Editor 2: 0x41b9e0 で最初に試す)
 static const uint8_t kYW2FixedKey[16] = {'5', '+', 'N', 'I', '8', 'W', 'V', 'q', '0', '9', 'V', '7', 'L', 'I', '5', 'w'};
 
+// 妖怪ウォッチ3 の鍵 (Editor 3: 0x422620 genKey)。復号した head.yw のスロット index (1, 2) の要約から作る。
+// docs/spec_yw3_save.md §4.2。範囲外の読みは 0 (Editor 3 と同じ)
+static std::array<uint8_t, 16> yw3Key(const Bytes& h, int index) {
+    auto u32at = [&](size_t o) -> uint32_t { return o + 4 <= h.size() ? rd32(h.data() + o) : 0; };
+    uint32_t r = index > 0 ? static_cast<uint32_t>(index) : u32at(0x10);
+    if (r) r -= 1;
+    size_t slot = r * 0xA8 + 0x20;
+    Xorshift rng(u32at(0x0C) ^ u32at(slot + 0x38));
+    uint32_t skip = 0;
+    for (int i = 0; i < 6; ++i) skip += u32at(slot + 0x40 + 4 * i);
+    for (uint32_t i = skip & 0xFF; i > 0; --i) rng.next();
+    std::array<uint8_t, 16> k;
+    for (auto& b : k) b = static_cast<uint8_t>(rng.next(0x100));
+    return k;
+}
+
 LoadError SaveFile::load(const Bytes& game, const Bytes& head, Game g) {
     if (game.size() < 32 + 8) return LoadError::Decrypt;
     std::memcpy(nonce_, game.data(), 12);
     Bytes sealed(game.begin() + 16, game.end());
 
-    std::vector<std::array<uint8_t, 16>> keys;
+    // 試す鍵の候補 (鍵, どのゲームの鍵か)。MAC が合った鍵でゲームの種類も決まる。
+    // 指定されたゲームの鍵を先に試す
+    struct Cand { std::array<uint8_t, 16> key; Game game; bool fixed; };
+    std::vector<Cand> yw2, yw3;
     std::array<uint8_t, 16> k;
     std::memcpy(k.data(), kYW2FixedKey, 16);
-    keys.push_back(k);
+    yw2.push_back({k, Game::YW2, true});
     if (!head.empty()) {
-        // 元祖・本家 2.x: 復号した head.yw の 0x0C の値を種に鍵を作る (Editor 2: 0x41f020)
         auto h = processYW(head, false);
         if (!h) return LoadError::HeadDecrypt;
+        // 元祖・本家 2.x: 復号した head.yw の 0x0C の値を種に鍵を作る (Editor 2: 0x41f020)
         if (h->size() >= 0x10) {
             Xorshift rng(rd32(h->data() + 0x0C));
             for (auto& b : k) b = static_cast<uint8_t>(rng.next(0x100));
-            keys.push_back(k);
+            yw2.push_back({k, Game::YW2, false});
         }
+        yw3.push_back({yw3Key(*h, 1), Game::YW3, false});
+        yw3.push_back({yw3Key(*h, 2), Game::YW3, false});
     }
+    std::vector<Cand> keys = g == Game::YW3 ? yw3 : yw2;
+    for (auto& c : (g == Game::YW3 ? yw2 : yw3)) keys.push_back(c);
+
     std::optional<Bytes> first;
+    Game found = g;
     for (size_t i = 0; i < keys.size() && !first; ++i) {
-        first = ccmDecrypt(keys[i].data(), nonce_, sealed);
+        first = ccmDecrypt(keys[i].key.data(), nonce_, sealed);
         if (first) {
-            std::memcpy(key_, keys[i].data(), 16);
-            usedFixedKey = (i == 0);
+            std::memcpy(key_, keys[i].key.data(), 16);
+            usedFixedKey = keys[i].fixed;
+            found = keys[i].game;
         }
     }
     if (!first) return LoadError::Decrypt;
@@ -211,7 +252,7 @@ LoadError SaveFile::load(const Bytes& game, const Bytes& head, Game g) {
     if (!second) return LoadError::YWLayer;
     std::memcpy(ywTail_, second->data() + second->size() - 8, 8);
     second->resize(second->size() - 8);
-    body.game = g;
+    body.game = found;
     return body.parse(*second) ? LoadError::None : LoadError::Parse;
 }
 

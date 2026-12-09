@@ -90,7 +90,7 @@ int main(int argc, char** argv) {
         bool same = again == game;
         // 復号済み形式でも往復できるか
         yw::SaveFile sf2;
-        bool ywd = sf2.loadDecrypted(sf.saveDecrypted()) == yw::LoadError::None && sf2.save() == game;
+        bool ywd = sf2.loadDecrypted(sf.saveDecrypted(), sf.body.game) == yw::LoadError::None && sf2.save() == game;
         std::printf("%s %s key=%s\n", same ? "MATCH" : "DIFF", ywd ? "ywd-ok" : "ywd-NG", sf.usedFixedKey ? "fixed" : "head");
         return same && ywd ? 0 : 1;
     }

@@ -59,7 +59,8 @@ private:
 // game*.yw 1 つ分。暗号の情報 (鍵・nonce・YW 鍵・CRC) を保持し、同じ形で書き戻す
 class SaveFile {
 public:
-    // game*.yw と head.yw (無ければ空) から開く
+    // game*.yw と head.yw (無ければ空) から開く。g の鍵を先に試し、合わなければもう一方のゲームの鍵も試す。
+    // 開けたゲームの種類は body.game に入る (妖怪ウォッチ2 か 3 か)
     LoadError load(const Bytes& game, const Bytes& head, Game g = Game::YW2);
     // Yo-kai Editor 2 の「復号済みファイル」(.ywd) から開く
     LoadError loadDecrypted(const Bytes& ywd, Game g = Game::YW2);
