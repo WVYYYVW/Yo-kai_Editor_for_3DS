@@ -2,9 +2,10 @@
 
 usage: python -I make_banner_sound.py <出力 WAV (3ds/assets/banner.wav)>
 
-このアプリのために作った、静かでミニマルな曲 (約 2.9 秒)。やわらかい和音 (Cmaj9) が広がる上で、
+このアプリのために作った、静かでミニマルな曲 (約 2.8 秒)。やわらかい和音 (Cmaj9) が広がる上で、
 鈴のような音が分散和音を上がっていき、こだまして消える。打楽器は入れない。
-HOME メニューのバナーの音は 3 秒ほどまでなので、それより短くしてある。
+HOME メニューのバナーの音は、ステレオ・16 ビット・44.1 kHz・3 秒未満にする (モノラルや低いサンプリング周波数だと
+HOME メニューで鳴らないことがある。bannertool は WAV の中身をそのまま CWAV に入れるだけで変換しない)。
 外部のライブラリは使わない (標準の math と wave だけ)。
 """
 import math
@@ -12,8 +13,8 @@ import struct
 import sys
 import wave
 
-RATE = 22050
-LENGTH = 2.9
+RATE = 44100
+LENGTH = 2.8
 N = int(LENGTH * RATE)
 dry = [0.0] * N
 
@@ -61,25 +62,28 @@ for midi, t, v in [(72, 0.05, 0.30), (79, 0.27, 0.26), (86, 0.49, 0.24), (88, 0.
                    (83, 1.10, 0.18), (91, 1.45, 0.16)]:
     bell(midi, t, v)
 
-# こだま (0.23 秒ごとに小さくなって 3 回)
-out = dry[:]
+# こだま (0.23 秒ごとに小さくなって 3 回。右・左・右と交互に返す)
+left, right = dry[:], dry[:]
 for n, g in [(1, 0.32), (2, 0.14), (3, 0.06)]:
     d = int(0.23 * n * RATE)
+    gl, gr = (g * 0.4, g) if n % 2 else (g, g * 0.4)
     for i in range(d, N):
-        out[i] += g * dry[i - d]
+        left[i] += gl * dry[i - d]
+        right[i] += gr * dry[i - d]
 
 # 音量をそろえ、最後をなめらかに消す
-peak = max(abs(v) for v in out) or 1.0
+peak = max(max(abs(v) for v in left), max(abs(v) for v in right)) or 1.0
 fade = int(0.5 * RATE)
 pcm = []
-for i, v in enumerate(out):
+for i in range(N):
     g = 0.6 / peak
     if i > N - fade:
         g *= ((N - i) / fade) ** 2
-    pcm.append(int(max(-1.0, min(1.0, v * g)) * 32767))
+    for v in (left[i], right[i]):
+        pcm.append(int(max(-1.0, min(1.0, v * g)) * 32767))
 
 with wave.open(sys.argv[1], 'wb') as w:
-    w.setnchannels(1)
+    w.setnchannels(2)
     w.setsampwidth(2)
     w.setframerate(RATE)
     w.writeframes(struct.pack('<%dh' % len(pcm), *pcm))
