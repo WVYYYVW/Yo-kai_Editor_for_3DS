@@ -133,6 +133,10 @@ Editor 2 にあったツール (一覧で L を押します):
    ```sh
    pacman -S 3ds-dev
    ```
+   アプリ内アップデートの通信に使う部品も入れます (devkitPro の MSYS2 で)。
+   ```sh
+   pacman -S 3ds-curl 3ds-mbedtls 3ds-zlib
+   ```
 2. **makerom と bannertool を `3ds` フォルダに置く** (CIA を作るときだけ必要):
    - makerom: [Project_CTR のリリース](https://github.com/3DSGuy/Project_CTR/releases) の Windows 用 zip から `makerom.exe`
    - bannertool: [bannertool のリリース](https://github.com/Epicpkmn11/bannertool/releases) の zip の `windows-x86_64/bannertool.exe`

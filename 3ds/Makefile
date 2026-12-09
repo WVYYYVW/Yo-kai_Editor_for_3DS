@@ -48,8 +48,8 @@ CFLAGS   := -g -Wall -O2 -mword-relocations -ffunction-sections $(ARCH) $(INCLUD
 CXXFLAGS := $(CFLAGS) -fno-rtti -std=gnu++17
 ASFLAGS  := -g $(ARCH)
 LDFLAGS   = -specs=3dsx.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
-LIBS     := -lcitro2d -lcitro3d -lctru -lm
-LIBDIRS  := $(CTRULIB)
+LIBS     := -lcurl -lmbedtls -lmbedx509 -lmbedcrypto -lz -lcitro2d -lcitro3d -lctru -lm
+LIBDIRS  := $(CTRULIB) $(PORTLIBS)
 
 #---------------------------------------------------------------------------------
 ifneq ($(BUILD),$(notdir $(CURDIR)))

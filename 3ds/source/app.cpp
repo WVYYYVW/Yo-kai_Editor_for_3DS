@@ -10,6 +10,7 @@
 #include <sstream>
 #include <sys/stat.h>
 
+#include "platform/updater.hpp"
 #include "ui/widgets.hpp"
 #include "ywcore/cheatcode.hpp"
 #include "ywcore/textcodec.hpp"
@@ -494,6 +495,57 @@ private:
 
 std::unique_ptr<Scene> makeGuide() { return std::make_unique<Guide>(); }
 
+// ---- アップデート (GitHub の最新のリリースを調べて、CIA を入れ替える) -------------------
+
+namespace {
+std::string sizeText(long long bytes) {
+    char b[32];
+    std::snprintf(b, sizeof b, "%.1f MB", bytes / (1024.0 * 1024.0));
+    return b;
+}
+
+void checkUpdate() {
+    upd::Release r;
+    std::string err;
+    bool ok = runWithLoading("アップデートを確認", [&] {
+        setLoadingStep("GitHub に新しい版を問い合わせています");
+        return upd::fetchLatest(r, err);
+    });
+    if (closing()) return;
+    if (!ok) { message("アップデート", "調べられませんでした。\n" + err); return; }
+    if (!upd::isNewer(r.tag, APP_VERSION_STR)) {
+        message("アップデート", std::string("今の版 (") + APP_VERSION_STR + ") が最新です。");
+        return;
+    }
+    if (r.ciaUrl.empty()) {
+        message("アップデート", "新しい版 " + r.tag + " がありますが、CIA が付いていません。\nGitHub のページから入れてください。");
+        return;
+    }
+    std::string body = "新しい版 " + r.tag + " があります (今は " + APP_VERSION_STR + ")。\n";
+    if (r.size > 0) body += "大きさ: " + sizeText(r.size) + "\n";
+    if (envIsHomebrew()) body += "※ いまは 3dsx で動いています。入れるのは CIA 版です。\n";
+    if (!r.notes.empty()) body += "\n" + r.notes + "\n";
+    body += "\n入れますか？ 入れたあと、アプリは終わります。";
+    if (!confirm("アップデート", body)) return;
+    long long total = r.size;
+    ok = runWithLoading("アップデート", [&] {
+        setLoadingStep("ダウンロードしながら入れています");
+        return upd::installCia(r, [total](long long got, long long all) {
+            char b[96];
+            long long t = all > 0 ? all : total;
+            if (t > 0) std::snprintf(b, sizeof b, "ダウンロード中 %d%%  (%s / %s)", static_cast<int>(got * 100 / t),
+                                     sizeText(got).c_str(), sizeText(t).c_str());
+            else std::snprintf(b, sizeof b, "ダウンロード中 %s", sizeText(got).c_str());
+            setLoadingStep(b);
+        }, err);
+    }, true);
+    if (closing()) return;
+    if (!ok) { message("アップデート", "入れられませんでした。\n" + err); return; }
+    message("アップデート", "新しい版 " + r.tag + " を入れました。\nアプリを終えます。HOME メニューから起動し直してください。");
+    the().quit = true;
+}
+}  // namespace
+
 // ---- タイトル選択 ----------------------------------------------------------------------
 
 class TitleSelect : public Scene {
@@ -521,6 +573,7 @@ public:
         if (d & KEY_START) { the().quit = true; return; }
         if (d & KEY_Y) rescan();
         if ((d & KEY_X) || guideButton().hit()) { push(makeGuide()); return; }
+        if ((d & KEY_SELECT) || updateButton().hit()) { checkUpdate(); return; }
         if (((d & KEY_A) || picked) && lv.count) {
             the().title = the().titles[lv.cursor];
             push(makeSlotSelect());
@@ -529,7 +582,7 @@ public:
     void drawTop() override {
         Gfx& g = gfx();
         g.background(true);
-        g.headerBar("Yo-kai Editor", "v1.4.0");
+        g.headerBar("Yo-kai Editor", "v" APP_VERSION_STR);
         // 題字: 字の間を空けた英字と、差し色の細い線
         g.spacedText("YO-KAI EDITOR", 200, 50, 0.95f, color::ink, 4);
         g.rect(184, 88, 32, 2, color::header);
@@ -548,7 +601,7 @@ public:
         } else {
             g.text("編集するゲームが見つかりません", 200, 166, 0.55f, color::ink, Center, 350);
         }
-        g.footerHint("A:決定 X:使い方 Y:探し直す START:終了", true);
+        g.footerHint("A:決定 X:使い方 Y:探し直す SELECT:アップデート START:終了", true);
     }
     void drawBottom() override {
         Gfx& g = gfx();
@@ -564,8 +617,10 @@ public:
         }
         lv.draw();
         guideButton().draw();
+        updateButton().draw();
     }
-    Button guideButton() const { return {8, 210, 304, 26, "使い方 (X)"}; }
+    Button guideButton() const { return {8, 210, 148, 26, "使い方 (X)"}; }
+    Button updateButton() const { return {164, 210, 148, 26, "アップデート (SELECT)"}; }
 private:
     ListView lv;
 };
