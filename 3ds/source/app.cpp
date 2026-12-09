@@ -187,6 +187,7 @@ bool pickFromTable(const std::string& title, const yw::DataTable& table, uint32_
     // 上画面に一覧、下画面に選んでいるもの・決定・検索・並べ替え
     ListView lv;
     placeOnTop(lv);
+    lv.cursorFrame = true;
     lv.count = static_cast<int>(view.size());
     for (int k = 0; k < lv.count; ++k)
         if (rows[view[k]].id == id) lv.cursor = k;
@@ -269,7 +270,7 @@ bool pickFromTable(const std::string& title, const yw::DataTable& table, uint32_
     return false;
 }
 
-// ---- 使い方 (初めて起動したときに出す。タイトル画面・メニューの「使い方」からも開ける) ----------------
+// ---- 使い方 (初めて起動したときに出す。タイトル画面の「使い方」からも開ける) ----------------
 
 namespace {
 const char* const kGuideFlag = "sdmc:/3ds/YokaiEditor/config/seen_intro";
@@ -280,7 +281,7 @@ const GuidePage kGuidePages[] = {
      "妖怪ウォッチのセーブを、3DS の上で直接編集するアプリです。\n"
      "妖怪ウォッチ2 (元祖・本家・真打) と 妖怪ウォッチ3 に対応しています。\n\n"
      "はじめに、使い方を簡単に説明します。\n"
-     "あとから タイトル画面 や メニューの「使い方」で、いつでも見られます。"},
+     "あとから タイトル画面の「使い方」(X) で、いつでも見られます。"},
     {"ゲームとセーブデータを選ぶ",
      "まずタイトル画面で、編集するゲームを選びます。\n"
      "次に、セーブデータ (1〜3) を選ぶと、メニューが出ます。\n\n"
@@ -414,7 +415,7 @@ public:
         lv.drawRow = [](int i, float x, float y, float w, float h, bool sel) {
             const GameTitle& t = the().titles[i];
             Gfx& g = gfx();
-            g.roundRect(x + 4, y + 2, w - 8, h - 4, 8, sel ? color::select : color::paper, color::ink, 2);
+            g.roundRect(x + 4, y + 2, w - 8, h - 4, 8, sel ? color::select : color::paper, color::edge, 2);
             g.text(t.name, x + 14, y + 8, 0.62f, color::ink, Left, w - 30);
             char id[64];
             std::snprintf(id, sizeof id, "%016llX  スロット %d 個", static_cast<unsigned long long>(t.titleId),
@@ -571,7 +572,6 @@ public:
         items.push_back({"プレイヤー", [] { push(makePlayer()); }});
         items.push_back({"コード適用", [] { push(makeCheatCode()); }});
         items.push_back({"バックアップ", [] { push(makeBackups()); }});
-        items.push_back({"使い方", [] { push(makeGuide()); }});
         items.push_back({"保存する", [this] { saveNow(); }});
     }
     void saveNow() {
@@ -653,7 +653,6 @@ private:
         if (name == "プレイヤー") return "お金・ガシャの回数など、プレイヤーの情報を変えます。";
         if (name == "コード適用") return "コード (8桁 8桁) をセーブに直接書き込みます。SD の 3ds/YokaiEditor/codes/ のコード集も使えます。";
         if (name == "バックアップ") return "SD カードに取ったバックアップの一覧です。選ぶと、その時点のセーブに戻せます。";
-        if (name == "使い方") return "このアプリの使い方 (一覧の動かし方・値の変え方・保存とバックアップ) を、もう一度見られます。";
         if (name == "保存する") return "変更をゲームのセーブに書き込みます。書き込む前に、今のセーブを SD カードへ自動でバックアップします。";
         const auto& sp = the().specs;
         for (size_t k = 0; k < sp.listGroup.size(); ++k)
@@ -844,7 +843,7 @@ public:
             g.text("「今すぐバックアップ」で作れます", cx, 100, 0.48f, color::inkSoft, Center, layout::cardW - 16);
         }
         pageButtons().draw();
-        restoreButton().draw(false, color::rgba(0xFF, 0xE0, 0xDA));
+        restoreButton().draw(false, color::dangerBg);
         backupButton().draw(false, color::gold);
     }
 private:

@@ -258,7 +258,7 @@ public:
         applyButton().draw(false, edit_.anyChanged() ? color::gold : color::paper);
         revertButton().draw();
         Button d = deleteButton();
-        d.draw(false, color::rgba(0xFF, 0xE0, 0xDA));
+        d.draw(false, color::dangerBg);
     }
 
 private:
@@ -285,6 +285,7 @@ public:
         if (title_.empty()) title_ = spec_->name;
         q_.hideEmpty = true;
         placeOnTop(lv_);
+        lv_.cursorFrame = true;
         lv_.drawRow = [this](int k, float x, float y, float w, float h, bool sel) {
             const yw::ListRow& r = rows_[view_[k]];
             Gfx& g = gfx();
@@ -548,6 +549,7 @@ public:
     Medallium() {
         q_.key = yw::SortKey::Number;
         placeOnTop(lv_);
+        lv_.cursorFrame = true;
         lv_.drawRow = [this](int k, float x, float y, float w, float h, bool sel) {
             const yw::ListRow& r = rows_[view_[k]];
             Gfx& g = gfx();

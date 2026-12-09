@@ -15,22 +15,32 @@ constexpr int TOP_W = 400, BOTTOM_W = 320, SCREEN_H = 240;
 
 namespace color {
 constexpr u32 rgba(u8 r, u8 g, u8 b, u8 a = 255) { return C2D_Color32(r, g, b, a); }
-// 妖怪ウォッチ風の配色
+// 暗い地に、妖怪ウォッチ風の赤と金を差す配色 (ダークモード)
 constexpr u32 header = rgba(0xD9, 0x3A, 0x26);      // 見出し帯の赤
-constexpr u32 headerDark = rgba(0x8E, 0x1E, 0x12);
+constexpr u32 headerDark = rgba(0x7A, 0x1A, 0x10);
 constexpr u32 gold = rgba(0xF2, 0xB1, 0x1B);        // 強調の金
-constexpr u32 cream = rgba(0xFF, 0xF4, 0xDC);       // 地
-constexpr u32 paper = rgba(0xFF, 0xFB, 0xF0);       // 枠の中
-constexpr u32 ink = rgba(0x3B, 0x24, 0x18);         // 文字・縁取り
-constexpr u32 inkSoft = rgba(0x7A, 0x5E, 0x4C);
+constexpr u32 cream = rgba(0x15, 0x17, 0x1E);       // 地
+constexpr u32 paper = rgba(0x24, 0x28, 0x33);       // 枠の中
+constexpr u32 ink = rgba(0xEC, 0xE8, 0xE1);         // 文字
+constexpr u32 inkSoft = rgba(0x9A, 0xA0, 0xAE);
+constexpr u32 edge = rgba(0x52, 0x59, 0x6C);        // 枠・ボタンの縁取り
+constexpr u32 dark = rgba(0x1A, 0x14, 0x10);        // 明るい色 (金など) の上の文字
+constexpr u32 footer = rgba(0x0B, 0x0C, 0x10);      // 画面下の案内の帯
 constexpr u32 white = rgba(0xFF, 0xFF, 0xFF);
-constexpr u32 select = rgba(0xFF, 0xD9, 0x6A);      // 選択中の行
-constexpr u32 changed = rgba(0x2E, 0x86, 0xDE);     // 未適用の変更 (青)
-constexpr u32 changedBg = rgba(0xD6, 0xEA, 0xFF);
-constexpr u32 marked = rgba(0x3C, 0xB0, 0x5A);      // 複数選択の印 (緑)
-constexpr u32 danger = rgba(0xC8, 0x2A, 0x2A);
-constexpr u32 shade = rgba(0, 0, 0, 0x90);
-constexpr u32 stripe = rgba(0xF7, 0xE6, 0xC4);      // 一覧の縞
+constexpr u32 select = rgba(0x5A, 0x47, 0x1A);      // 選択中の行
+constexpr u32 changed = rgba(0x5A, 0xAE, 0xF5);     // 未適用の変更 (青)
+constexpr u32 changedBg = rgba(0x1C, 0x33, 0x4E);
+constexpr u32 marked = rgba(0x4C, 0xC4, 0x6C);      // 複数選択の印 (緑)
+constexpr u32 danger = rgba(0xFF, 0x6B, 0x5E);
+constexpr u32 dangerBg = rgba(0x4E, 0x22, 0x26);    // 消す・戻すボタン
+constexpr u32 shade = rgba(0, 0, 0, 0xB0);
+constexpr u32 stripe = rgba(0x1B, 0x1E, 0x27);      // 一覧の縞
+
+// 明るい色か (その上の文字を暗くするため)。C2D_Color32 は r | g<<8 | b<<16 | a<<24
+constexpr bool isLight(u32 c) {
+    return (299 * (c & 0xFF) + 587 * ((c >> 8) & 0xFF) + 114 * ((c >> 16) & 0xFF)) / 1000 > 150;
+}
+constexpr u32 textOn(u32 fill) { return isLight(fill) ? dark : ink; }
 }  // namespace color
 
 enum Align { Left = 0, Center = 1, Right = 2 };

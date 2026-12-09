@@ -248,11 +248,12 @@ void Gfx::headerBar(const std::string& title, const std::string& right, bool top
 
 void Gfx::footerHint(const std::string& hint, bool topScreen) {
     int w = topScreen ? TOP_W : BOTTOM_W;
-    rect(0, SCREEN_H - 20, w, 20, color::ink);
-    text(hint, w / 2.0f, midY(SCREEN_H - 20, 20, sz::hint), sz::hint, color::cream, Center, w - 10);
+    rect(0, SCREEN_H - 20, w, 20, color::footer);
+    rect(0, SCREEN_H - 20, w, 1, color::edge);
+    text(hint, w / 2.0f, midY(SCREEN_H - 20, 20, sz::hint), sz::hint, color::inkSoft, Center, w - 10);
 }
 
-void Gfx::panel(float x, float y, float w, float h, u32 fill) { roundRect(x, y, w, h, 8, fill, color::ink, 2); }
+void Gfx::panel(float x, float y, float w, float h, u32 fill) { roundRect(x, y, w, h, 8, fill, color::edge, 2); }
 
 
 }  // namespace ui

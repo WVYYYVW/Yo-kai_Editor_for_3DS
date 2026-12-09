@@ -45,6 +45,7 @@ public:
     float x = 0, y = 32, w = BOTTOM_W, h = 186, rowH = sz::rowH;
     bool onTop = false;
     bool lrPages = true;           // ←→ でもページを送る (←→ で値を変える画面では false)
+    bool cursorFrame = false;      // 選んでいる行に赤い枠を出す (妖怪・どうぐを選ぶ一覧だけ)
     float padX = 0, padY = 32, padW = BOTTOM_W, padH = 150;   // onTop のとき、なぞって動かす下画面の範囲
     int count = 0;
     int cursor = 0;
@@ -60,6 +61,7 @@ public:
     int visibleRows() const { return static_cast<int>(h / rowH); }
 private:
     int flash_ = 0;
+    float animY_ = -1;             // 赤い枠の位置 (なめらかに動かす)
 };
 
 // ---- 上画面に一覧、下画面に「選んでいるもの」と操作ボタン、の画面の配置 ----

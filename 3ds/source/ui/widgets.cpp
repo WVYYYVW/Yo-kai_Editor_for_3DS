@@ -55,10 +55,10 @@ void Button::draw(bool focused, u32 fill) const {
     u32 f = !enabled ? color::stripe : down ? color::gold : focused ? color::select : fill;
     // 押している間は影の位置まで沈める
     float dy = down ? 2.0f : 0.0f;
-    if (!down) g.roundRect(x, y + 2, w, h, 8, color::inkSoft);       // 影
-    g.roundRect(x, y + dy, w, h, 8, f, color::ink, 2);
+    if (!down) g.roundRect(x, y + 2, w, h, 8, color::footer);        // 影
+    g.roundRect(x, y + dy, w, h, 8, f, color::edge, 2);
     float size = h < 28 ? 0.5f : sz::button;
-    g.text(label, x + w / 2, midY(y + dy, h, size), size, enabled ? color::ink : color::inkSoft, Center, w - 10);
+    g.text(label, x + w / 2, midY(y + dy, h, size), size, enabled ? color::textOn(f) : color::inkSoft, Center, w - 10);
 }
 
 // ---- 知らせ ----------------------------------------------------------------------------
@@ -80,8 +80,8 @@ void drawToast() {
     g.resetView();
     float in = easeOut(g_toastT / 10.0f), out = g_toastT > kLife - 12 ? easeOut((g_toastT - (kLife - 12)) / 12.0f) : 0;
     float y = -34 + 40 * in - 40 * out;
-    g.roundRect(60, y, 280, 30, 10, color::ink, color::gold, 2);
-    g.text(g_toast, 200, midY(y, 30, 0.52f), 0.52f, color::cream, Center, 264);
+    g.roundRect(60, y, 280, 30, 10, color::paper, color::gold, 2);
+    g.text(g_toast, 200, midY(y, 30, 0.52f), 0.52f, color::ink, Center, 264);
     if (++g_toastT > kLife) g_toastT = -1;
 }
 
@@ -182,10 +182,21 @@ void ListView::draw() {
         float ry = y + i * rowH;
         if (drawRow) drawRow(scroll + i, x, ry, w - 8, rowH, scroll + i == cursor);
     }
-    // 決定したときは、選んでいる行が白く光る
-    if (flash_ > 0 && count > 0 && cursor >= scroll && cursor < scroll + vis) {
-        g.rect(x, y + (cursor - scroll) * rowH, w - 8, rowH - 1, withAlpha(color::white, flash_ * 20));
-        --flash_;
+    if (count > 0 && cursor >= scroll && cursor < scroll + vis) {
+        float target = y + (cursor - scroll) * rowH;
+        // 妖怪・どうぐを選ぶ一覧では、選んだ行へ赤い枠がすっと動く
+        if (cursorFrame) {
+            if (animY_ < 0 || std::fabs(animY_ - target) > h) animY_ = target;
+            animY_ += (target - animY_) * 0.4f;
+            if (std::fabs(animY_ - target) < 0.5f) animY_ = target;
+            float p = 0.5f + 0.5f * std::sin(g.frameCount() * 0.15f);
+            g.outline(x, animY_, w - 8, rowH - 1, 2, withAlpha(color::header, static_cast<int>(140 + 110 * p)));
+        }
+        // 決定したときは、選んでいる行が白く光る
+        if (flash_ > 0) {
+            g.rect(x, target, w - 8, rowH - 1, withAlpha(color::white, flash_ * 20));
+            --flash_;
+        }
     }
     if (count > vis) {                                  // スクロールバー
         float barH = std::max(16.0f, h * vis / count);
@@ -477,7 +488,7 @@ bool sortMenu(yw::ListQuery& q, const std::vector<yw::SortKey>& keys, bool hasFl
         for (int i = 0; i < nv; ++i) {
             float y = top + i * rh;
             float h = rh - 3;
-            g.roundRect(14, y, 292, h, 6, i == row ? color::select : color::cream, color::ink, 1);
+            g.roundRect(14, y, 292, h, 6, i == row ? color::select : color::cream, color::edge, 1);
             float lw = g.text(rows[i].first, 22, midY(y, h, sz::label), sz::label, color::inkSoft, Left, 120);
             g.text("◀ " + rows[i].second + " ▶", 298, midY(y, h, sz::row), sz::row, color::ink, Right, 292 - lw - 20);
         }

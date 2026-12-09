@@ -32,8 +32,8 @@ APP_VERSION      := 1.3.0
 ICON        := assets/icon.png
 SMDH        := assets/icon.smdh
 BANNER_IMG  := assets/banner.png
-# 動くバナー (tools/make_banner3d.py → pycgfx で作る)。あればこちらを使い、なければ静止画
-BANNER_CGFX := assets/banner.cgfx
+# HOME メニューのバナーは静止画 (banner.png)。動くバナー (assets/banner.cgfx) は make BANNER3D=1 のときだけ使う
+BANNER_CGFX := $(if $(BANNER3D),assets/banner.cgfx,)
 BANNER_SND  := assets/banner.wav
 RSF         := assets/app.rsf
 
@@ -80,7 +80,7 @@ $(BUILD):
 
 # makerom / bannertool は Windows ではふつうの exe なので、パスはこのフォルダからの相対で渡す
 cia: 3dsx
-	@$(BANNERTOOL) makebanner $(if $(wildcard $(BANNER_CGFX)),-ci $(BANNER_CGFX),-i $(BANNER_IMG)) -a $(BANNER_SND) -o $(BUILD)/banner.bnr
+	@$(BANNERTOOL) makebanner $(if $(and $(BANNER_CGFX),$(wildcard $(BANNER_CGFX))),-ci $(BANNER_CGFX),-i $(BANNER_IMG)) -a $(BANNER_SND) -o $(BUILD)/banner.bnr
 	@$(MAKEROM) -f cia -o $(TARGET).cia -elf $(TARGET).elf -rsf $(RSF) -target t -exefslogo \
 		-icon $(SMDH) -banner $(BUILD)/banner.bnr \
 		-DAPP_TITLE=YokaiEditor -DAPP_PRODUCT_CODE=$(APP_PRODUCT_CODE) -DAPP_UNIQUE_ID=$(APP_UNIQUE_ID) \
@@ -99,6 +99,10 @@ $(OUTPUT).3dsx: $(OUTPUT).elf $(OUTPUT).smdh
 $(OUTPUT).elf: $(OFILES)
 $(OUTPUT).smdh: $(APP_SMDH)
 	@cp $< $@
+
+# assets/icon.smdh は作ったものをそのまま使う。3ds_rules の「%.smdh」のルールは、Makefile が
+# icon.smdh より新しいと、既定のアイコンで上書きしてしまうので、何もしないルールで止める
+$(APP_SMDH): ;
 
 -include $(DEPENDS)
 
