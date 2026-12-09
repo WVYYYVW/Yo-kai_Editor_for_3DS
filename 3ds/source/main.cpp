@@ -13,6 +13,7 @@ int main() {
     hidSetRepeatParameters(18, 4);
 
     app::App& a = app::the();
+    a.store.onProgress = ui::setLoadingStep;   // バックアップ中のファイル名をロード画面に出す
     if (!a.store.init()) {
         ui::message("エラー", "SD カードを開けません。");
     } else {

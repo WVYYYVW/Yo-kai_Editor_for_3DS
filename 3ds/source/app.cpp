@@ -18,6 +18,12 @@ App& the() {
     return a;
 }
 
+std::string backupWhere(const std::string& dir) {
+    size_t cut = dir.rfind('/');
+    if (cut == std::string::npos) return "SD:" + dir;
+    return "SD:" + dir.substr(0, cut + 1) + "\n" + dir.substr(cut + 1);
+}
+
 static std::string readRomfs(const std::string& path) {
     std::ifstream f(path, std::ios::binary);
     std::stringstream ss;
@@ -37,6 +43,7 @@ static bool loadGameData(GameData& d, yw::Game g, const std::string& lang) {
 
 bool App::openSlot(int slotNo, std::string& err) {
     // 開いた時点で、セーブ領域の全ファイルを SD にバックアップする
+    setLoadingStep("バックアップ中");
     if (!store.backup(title, "open", lastBackup, err)) {
         err = "バックアップに失敗したため開くのを中止しました: " + err;
         return false;
@@ -44,10 +51,12 @@ bool App::openSlot(int slotNo, std::string& err) {
     yw::Bytes head, game;
     char path[16];
     std::snprintf(path, sizeof path, "/game%d.yw", slotNo);
+    setLoadingStep("セーブを読み込み中");
     if (!store.readFile(title, "/head.yw", head) || !store.readFile(title, path, game)) {
         err = "セーブを読めません";
         return false;
     }
+    setLoadingStep("暗号を解いています");
     auto e = save.load(game, head, title.game);
     if (e != yw::LoadError::None) {
         err = yw::describe(e);
@@ -56,11 +65,12 @@ bool App::openSlot(int slotNo, std::string& err) {
     slot = slotNo;
     originalGame = game;
     dirty = false;
-    if (title.game != yw::Game::YW2) {
+    if (save.body.game != yw::Game::YW2) {
         err = "このゲームの編集にはまだ対応していません";
         return false;
     }
-    if (!loadGameData(data, title.game, "ja")) {
+    setLoadingStep("妖怪とアイテムの表を読み込み中");
+    if (!loadGameData(data, save.body.game, "ja")) {
         err = "データ表 (romfs) を読めません";
         return false;
     }
@@ -69,18 +79,28 @@ bool App::openSlot(int slotNo, std::string& err) {
 }
 
 bool App::writeBack(std::string& err) {
+    setLoadingStep("暗号化しています");
     yw::Bytes out = save.save();
-    // 書き込む前に、作ったファイルをもう一度開けるか確かめる
+    // 書き込む前に、作ったファイルをもう一度開けるか確かめる。
+    // 保存するとゲームと同じくセクションの並びが変わる (セクション 1・7 の中身で決まる) ので、
+    // 並びではなく「ゲームと同じ並びに直したもの」どうしで中身を比べ、暗号化し直しても同じになることも確かめる
+    setLoadingStep("書き込む内容を確かめています");
     yw::SaveFile check;
     yw::Bytes head;
     store.readFile(title, "/head.yw", head);
-    if (check.load(out, head, title.game) != yw::LoadError::None || check.body.serialize(false) != save.body.serialize(false)) {
-        err = "暗号化したセーブを読み直せませんでした。書き込みを中止します";
+    if (check.load(out, head, save.body.game) != yw::LoadError::None) {
+        err = "暗号化したセーブを開き直せませんでした。書き込みを中止します";
+        return false;
+    }
+    if (check.body.serialize(true) != save.body.serialize(true) || check.save() != out) {
+        err = "暗号化したセーブを開き直すと中身が一致しませんでした。書き込みを中止します";
         return false;
     }
     char path[16];
     std::snprintf(path, sizeof path, "/game%d.yw", slot);
+    setLoadingStep("書き込み前のバックアップ・書き込み中");
     if (!store.writeFiles(title, {{path, out}}, err)) return false;
+    setLoadingStep("書き込んだ内容を確かめています");
     // 書いたものを読み直して一致するか確かめる
     yw::Bytes again;
     if (!store.readFile(title, path, again) || again != out) {
@@ -89,6 +109,7 @@ bool App::writeBack(std::string& err) {
     }
     originalGame = out;
     dirty = false;
+    lastBackup = store.lastBackupDir;    // 書き込む直前に取ったバックアップ
     return true;
 }
 
@@ -240,7 +261,8 @@ public:
         Gfx& g = gfx();
         g.background(true);
         g.headerBar("妖怪ウォッチ セーブエディタ", "v1.0");
-        g.emblem(200, 118, 64);
+        g.text("妖怪ウォッチ", 200, 68, 1.1f, color::ink, Center);
+        g.text("セーブエディタ", 200, 112, 1.1f, color::header, Center);
         g.text("編集するゲームを選んでください", 200, 196, 0.55f, color::ink, Center);
         g.footerHint("A:決定 Y:探し直す START:終了", true);
     }
@@ -281,10 +303,12 @@ public:
         if (tapped >= 0) cursor = tapped;
         if ((d & KEY_A) || tapped >= 0) {
             std::string err;
-            if (!the().openSlot(slots[cursor], err)) {
+            int slotNo = slots[cursor];
+            if (!runWithLoading("セーブを開いています", [&] { return the().openSlot(slotNo, err); })) {
                 message("開けませんでした", err);
                 return;
             }
+            message("セーブを開きました", "開く前のセーブを SD カードにバックアップしました。\n\nバックアップ先:\n" + backupWhere(the().lastBackup));
             push(makeMainMenu());
         }
     }
@@ -292,7 +316,6 @@ public:
         Gfx& g = gfx();
         g.background(true);
         g.headerBar(the().title.name);
-        g.emblem(200, 110, 56);
         g.panel(20, 178, 360, 36);
         g.text("開くと自動で SD カードにバックアップします", 200, 188, 0.48f, color::ink, Center, 340);
         g.footerHint("A:開く B:戻る", true);
@@ -334,7 +357,8 @@ public:
     void saveNow() {
         if (!confirm("保存", "変更をゲームのセーブに書き込みます。\n書き込む前に SD カードへ自動でバックアップします。")) return;
         std::string err;
-        if (the().writeBack(err)) message("保存しました", "ゲームのセーブに書き込みました。");
+        if (runWithLoading("保存しています", [&] { return the().writeBack(err); }, true))
+            message("保存しました", "ゲームのセーブに書き込みました。\n\n書き込む前のバックアップ:\n" + backupWhere(the().lastBackup));
         else message("保存できませんでした", err, nullptr);
     }
     void update() override {
@@ -368,18 +392,20 @@ public:
         App& a = the();
         g.background(true);
         g.headerBar(a.title.name, "セーブデータ " + std::to_string(a.slot));
-        g.emblem(70, 100, 50);
-        g.panel(140, 44, 250, 120);
+        g.panel(8, 44, 384, 120);
         int owned = 0;
         for (uint32_t i = 0; i < a.specs.youkai.count; ++i)
             if (!yw::entryIsEmpty(a.specs.youkai, yw::readEntry(a.save.body, a.specs.youkai, i))) ++owned;
-        g.text("ともだち妖怪", 152, 54, 0.5f, color::inkSoft);
+        g.text("ともだち妖怪", 20, 54, 0.5f, color::inkSoft);
         g.text(std::to_string(owned) + " 体", 380, 54, 0.6f, color::ink, Right);
-        g.text("状態", 152, 84, 0.5f, color::inkSoft);
+        g.text("状態", 20, 84, 0.5f, color::inkSoft);
         g.text(a.dirty ? "保存していない変更あり" : "変更なし", 380, 84, 0.5f, a.dirty ? color::danger : color::ink, Right);
-        g.text("最新のバックアップ", 152, 114, 0.5f, color::inkSoft);
-        std::string b = a.lastBackup.substr(a.lastBackup.rfind('/') + 1);
-        g.text(b, 380, 136, 0.42f, color::ink, Right, 230);
+        g.text("最新のバックアップ (SD カード)", 20, 104, 0.5f, color::inkSoft, Left, 360);
+        size_t cut = a.lastBackup.rfind('/');
+        if (cut != std::string::npos) {
+            g.text("SD:" + a.lastBackup.substr(0, cut + 1), 20, 124, 0.42f, color::ink, Left, 364);
+            g.text(a.lastBackup.substr(cut + 1), 20, 142, 0.42f, color::ink, Left, 364);
+        }
         g.footerHint("A:開く START:保存 B:タイトルへ", true);
     }
     void drawBottom() override {
@@ -483,7 +509,8 @@ public:
         if (d & KEY_B) { done = true; return; }
         if (d & KEY_X) {
             std::string dir, err;
-            if (the().store.backup(the().title, "manual", dir, err)) message("バックアップ", "保存しました:\n" + dir);
+            if (runWithLoading("バックアップしています", [&] { return the().store.backup(the().title, "manual", dir, err); }))
+                message("バックアップ", "バックアップしました。\n\nバックアップ先:\n" + backupWhere(dir));
             else message("バックアップできませんでした", err);
             reload();
         }
@@ -493,11 +520,14 @@ public:
                          nullptr, true))
                 return;
             std::string err;
-            if (the().store.restore(the().title, dir, err)) {
+            if (runWithLoading("復元しています", [&] { return the().store.restore(the().title, dir, err); }, true)) {
+                std::string before = the().store.lastBackupDir;   // 復元する直前の状態のバックアップ
+                std::string where = "\n\n復元する前のセーブのバックアップ:\n" + backupWhere(before);
                 // 戻したセーブを開き直す (開き直す時にもう一度バックアップを取る)
                 std::string err2;
-                if (the().openSlot(the().slot, err2)) message("復元しました", "バックアップから戻し、セーブを開き直しました。");
-                else message("復元しました", "書き戻しましたが、開き直せませんでした: " + err2);
+                if (runWithLoading("セーブを開き直しています", [&] { return the().openSlot(the().slot, err2); }))
+                    message("復元しました", "バックアップから戻し、セーブを開き直しました。" + where);
+                else message("復元しました", "書き戻しましたが、開き直せませんでした: " + err2 + where);
             } else {
                 message("復元できませんでした", err);
             }

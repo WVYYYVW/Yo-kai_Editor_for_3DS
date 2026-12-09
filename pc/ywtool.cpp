@@ -165,6 +165,11 @@ int main(int argc, char** argv) {
         // 読み直して確かめる
         yw::SaveFile r;
         ng += check(r.load(out, head) == yw::LoadError::None, "暗号化したファイルを読み直せる");
+        // 3DS アプリの書き込み前の確認 (App::writeBack) と同じ比べ方
+        std::printf("     旧方式 (並び順で比べる): %s\n",
+                    r.body.serialize(false) == sf.body.serialize(false) ? "一致" : "不一致 (← 3DS で出たエラー)");
+        ng += check(r.body.serialize(true) == sf.body.serialize(true) && r.save() == out,
+                    "書き込み前の確認 (新方式: ゲームと同じ並びで比べる / 暗号化し直しても同じ)");
         yw::SaveBody& rb = r.body;
         auto getPlayer = [&](const yw::EntrySpec& s, const char* key) { return yw::readField(yw::readEntry(rb, s, 0), *field(s, key)); };
         ng += check(getPlayer(sp.player, "money") == 123456, "お金 = 123456");

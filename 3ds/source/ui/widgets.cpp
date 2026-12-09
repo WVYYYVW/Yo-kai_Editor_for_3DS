@@ -48,7 +48,8 @@ void Button::draw(bool focused, u32 fill) const {
     u32 f = !enabled ? color::stripe : focused ? color::select : fill;
     g.roundRect(x, y + 2, w, h, 8, color::inkSoft);                  // 影
     g.roundRect(x, y, w, h, 8, f, color::ink, 2);
-    g.text(label, x + w / 2, y + h / 2 - 8, 0.52f, enabled ? color::ink : color::inkSoft, Center, w - 10);
+    float size = h < 24 ? 0.46f : 0.52f;
+    g.text(label, x + w / 2, y + h / 2 - size * 15, size, enabled ? color::ink : color::inkSoft, Center, w - 10);
 }
 
 // ---- 一覧 ---------------------------------------------------------------------------
@@ -117,8 +118,8 @@ void fieldRow(float x, float y, float w, float h, const std::string& label, cons
     g.rect(x, y + h - 1, w, 1, color::stripe);
     if (marked) g.rect(x, y, 4, h - 1, color::marked);
     if (changed) g.rect(x + w - 4, y, 4, h - 1, color::changed);
-    g.text(label, x + 8, y + 3, 0.47f, color::inkSoft, Left, w * 0.42f);
-    g.text(value, x + w - 10, y + 3, 0.5f, changed ? color::changed : color::ink, Right, w * 0.55f);
+    float lw = g.text(label, x + 8, y + 3, 0.47f, color::inkSoft, Left, w * 0.5f);
+    g.text(value, x + w - 10, y + 3, 0.5f, changed ? color::changed : color::ink, Right, w - lw - 30);
 }
 
 // ---- ダイアログ ------------------------------------------------------------------------
@@ -146,7 +147,7 @@ static void dialogFrame(const std::string& title, const std::vector<std::string>
     g.beginFrame();
     g.top();
     if (drawTop) drawTop();
-    else { g.background(true); g.emblem(200, 125, 60); }
+    else g.background(true);
     g.rect(0, 0, TOP_W, SCREEN_H, color::shade);
     g.bottom();
     g.background(false);
@@ -206,7 +207,7 @@ int choose(const std::string& title, const std::vector<std::string>& options, in
         g.beginFrame();
         g.top();
         if (drawTop) drawTop();
-        else { g.background(true); g.emblem(200, 125, 60); }
+        else g.background(true);
         g.rect(0, 0, TOP_W, SCREEN_H, color::shade);
         g.bottom();
         g.background(false);
@@ -270,7 +271,7 @@ bool sortMenu(yw::ListQuery& q, const std::vector<yw::SortKey>& keys, bool hasFl
         if (d & KEY_START) { q = work; return true; }
         int tappedRow = -1;
         for (int i = 0; i < n; ++i)
-            if (input().tapped(14, 44 + i * 26, 292, 24)) tappedRow = i;
+            if (input().tapped(14, 42 + i * 22, 292, 20)) tappedRow = i;
         if (tappedRow >= 0) row = tappedRow;
         bool act = (d & KEY_A) || tappedRow >= 0;
         bool left = input().repeat & KEY_LEFT, right = input().repeat & KEY_RIGHT;
@@ -305,18 +306,18 @@ bool sortMenu(yw::ListQuery& q, const std::vector<yw::SortKey>& keys, bool hasFl
         g.rect(0, 0, TOP_W, SCREEN_H, color::shade);
         g.bottom();
         g.background(false);
-        g.roundRect(8, 6, 304, 210, 10, color::paper, color::ink, 3);
-        g.rect(11, 9, 298, 28, color::header);
-        g.text("並べ替え・絞り込み", 160, 13, 0.55f, color::white, Center, 280);
+        g.roundRect(8, 4, 304, 214, 10, color::paper, color::ink, 3);
+        g.rect(11, 7, 298, 28, color::header);
+        g.text("並べ替え・絞り込み", 160, 11, 0.55f, color::white, Center, 280);
         for (int i = 0; i < n; ++i) {
-            float y = 44 + i * 26;
+            float y = 42 + i * 22;
             bool sel = i == row;
             if (rows[i].second.empty()) {
-                Button{60, y, 200, 24, rows[i].first}.draw(sel);
+                Button{60, y, 200, 20, rows[i].first}.draw(sel);
             } else {
-                g.roundRect(14, y, 292, 24, 6, sel ? color::select : color::cream, color::ink, 1);
-                g.text(rows[i].first, 22, y + 4, 0.48f, color::inkSoft, Left, 110);
-                g.text("◀ " + rows[i].second + " ▶", 296, y + 4, 0.5f, color::ink, Right, 170);
+                g.roundRect(14, y, 292, 20, 6, sel ? color::select : color::cream, color::ink, 1);
+                float lw = g.text(rows[i].first, 22, y + 2, 0.48f, color::inkSoft, Left, 120);
+                g.text("◀ " + rows[i].second + " ▶", 298, y + 2, 0.48f, color::ink, Right, 292 - lw - 20);
             }
         }
         g.footerHint("↑↓:選ぶ ←→/A:変える START:決定 B:やめる", false);
@@ -346,10 +347,77 @@ void helpText(const std::string& title, const std::string& body) {
             g.text(lines[scroll + i], 16, 44 + i * 17, 0.48f, color::ink);
         g.bottom();
         g.background(false);
-        g.emblem(160, 100, 50);
         ok.draw(true);
         g.endFrame();
     }
+}
+
+// ---- ロード画面 --------------------------------------------------------------------------
+
+namespace {
+LightLock g_stepLock;
+std::string g_step;
+struct LoadingJob {
+    const std::function<bool()>* work;
+    bool result = false;
+    volatile bool finished = false;
+};
+void loadingEntry(void* arg) {
+    auto* job = static_cast<LoadingJob*>(arg);
+    job->result = (*job->work)();
+    job->finished = true;
+}
+}  // namespace
+
+void setLoadingStep(const std::string& step) {
+    LightLock_Lock(&g_stepLock);
+    g_step = step;
+    LightLock_Unlock(&g_stepLock);
+}
+
+bool runWithLoading(const std::string& title, const std::function<bool()>& work, bool writing) {
+    static bool lockReady = false;
+    if (!lockReady) { LightLock_Init(&g_stepLock); lockReady = true; }
+    setLoadingStep("");
+    LoadingJob job;
+    job.work = &work;
+    // 画面を描くこのスレッドより優先度を 1 つ下げ、同じコアで動かす (描画が待つ間に進む)
+    s32 prio = 0x30;
+    svcGetThreadPriority(&prio, CUR_THREAD_HANDLE);
+    Thread th = threadCreate(loadingEntry, &job, 64 * 1024, prio + 1, -2, false);
+    if (!th) return work();          // スレッドを作れなければ、その場で実行する (画面は止まる)
+
+    Gfx& g = gfx();
+    u32 frameNo = 0;
+    while (!job.finished) {
+        LightLock_Lock(&g_stepLock);
+        std::string step = g_step;
+        LightLock_Unlock(&g_stepLock);
+        ++frameNo;
+        g.beginFrame();
+        g.top();
+        g.background(true);
+        g.headerBar(title);
+        g.panel(40, 70, 320, 110);
+        g.text(title + "…", 200, 88, 0.7f, color::ink, Center, 300);
+        g.text(step, 200, 120, 0.5f, color::inkSoft, Center, 300);
+        // 動いていることが分かるように、5 つの丸が順に大きくなる
+        for (int k = 0; k < 5; ++k) {
+            int phase = static_cast<int>((frameNo / 6 + 5 - k) % 5);
+            float r = phase == 0 ? 7.0f : phase == 1 ? 5.0f : 3.5f;
+            g.circle(200 - 48 + k * 24, 156, r, phase == 0 ? color::header : color::gold);
+        }
+        g.bottom();
+        g.background(false);
+        g.panel(20, 80, 280, 80);
+        g.text("しばらくお待ちください", 160, 96, 0.6f, color::ink, Center, 260);
+        if (writing) g.text("電源を切ったり、SD カードを抜いたりしないでください", 160, 128, 0.45f, color::danger, Center, 260);
+        g.endFrame();
+    }
+    threadJoin(th, U64_MAX);
+    threadFree(th);
+    input().poll();                  // 待っている間に押されたボタンを、次の画面に持ち越さない
+    return job.result;
 }
 
 }  // namespace ui

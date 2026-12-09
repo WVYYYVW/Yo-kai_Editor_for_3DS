@@ -78,18 +78,40 @@ float Gfx::textWidth(const std::string& s, float size) {
     return w;
 }
 
-float Gfx::text(const std::string& s, float x, float y, float size, u32 c, Align a, float maxW) {
-    if (s.empty()) return 0;
+// UTF-8 の最後の 1 文字を取り除く
+static void popChar(std::string& s) {
+    if (s.empty()) return;
+    size_t i = s.size() - 1;
+    while (i > 0 && (static_cast<unsigned char>(s[i]) & 0xC0) == 0x80) --i;
+    s.erase(i);
+}
+
+float Gfx::text(const std::string& str, float x, float y, float size, u32 c, Align a, float maxW) {
+    if (str.empty()) return 0;
+    std::string s = str;
     C2D_Text t;
     C2D_TextParse(&t, buf_, s.c_str());
-    C2D_TextOptimize(&t);
     float w = 0, h = 0;
     C2D_TextGetDimensions(&t, size, size, &w, &h);
     float sx = size;
-    if (maxW > 0 && w > maxW) {                       // 入りきらない時は横だけ縮める
-        sx = size * maxW / w;
-        w = maxW;
+    if (maxW > 0 && w > maxW) {
+        // 少しだけなら横に縮めて収める (読める範囲の 85% まで)
+        constexpr float kMinSquash = 0.85f;
+        if (w * kMinSquash <= maxW) {
+            sx = size * maxW / w;
+            w = maxW;
+        } else {
+            // それでも入らなければ、末尾を削って「…」を付ける
+            sx = size * kMinSquash;
+            while (!s.empty()) {
+                popChar(s);
+                C2D_TextParse(&t, buf_, (s + "…").c_str());
+                C2D_TextGetDimensions(&t, sx, size, &w, &h);
+                if (w <= maxW) break;
+            }
+        }
     }
+    C2D_TextOptimize(&t);
     float dx = a == Center ? x - w / 2 : a == Right ? x - w : x;
     C2D_DrawText(&t, C2D_WithColor, dx, y, 0.5f, sx, size, c);
     return w;
@@ -107,8 +129,9 @@ void Gfx::headerBar(const std::string& title, const std::string& right, bool top
     rect(0, 0, w, 26, color::header);
     rect(0, 26, w, 3, color::headerDark);
     rect(0, 29, w, 2, color::gold);
-    text(title, 10, 4, 0.62f, color::white, Left, w - 120);
-    if (!right.empty()) text(right, w - 8, 6, 0.5f, color::white, Right, 140);
+    float rw = 0;
+    if (!right.empty()) rw = text(right, w - 8, 6, 0.5f, color::white, Right, w * 0.45f);
+    text(title, 10, 4, 0.62f, color::white, Left, w - 18 - (rw > 0 ? rw + 12 : 0));
 }
 
 void Gfx::footerHint(const std::string& hint, bool topScreen) {
@@ -119,18 +142,5 @@ void Gfx::footerHint(const std::string& hint, bool topScreen) {
 
 void Gfx::panel(float x, float y, float w, float h, u32 fill) { roundRect(x, y, w, h, 8, fill, color::ink, 2); }
 
-void Gfx::emblem(float cx, float cy, float r) {
-    circle(cx, cy, r, color::ink);
-    circle(cx, cy, r - 3, color::gold);
-    circle(cx, cy, r - 7, color::paper);
-    for (int i = 0; i < 12; ++i) {                    // 文字盤の目盛り
-        float a = i * 3.14159265f / 6;
-        float r0 = r - 12, r1 = r - 8;
-        line(cx + std::cos(a) * r0, cy + std::sin(a) * r0, cx + std::cos(a) * r1, cy + std::sin(a) * r1, 2, color::ink);
-    }
-    circle(cx, cy, r * 0.32f, color::header);
-    circle(cx, cy, r * 0.32f - 2, color::white);
-    circle(cx, cy, r * 0.16f, color::header);
-}
 
 }  // namespace ui

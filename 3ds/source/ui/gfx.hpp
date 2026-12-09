@@ -57,7 +57,6 @@ public:
     void headerBar(const std::string& title, const std::string& right = "", bool topScreen = true);
     void footerHint(const std::string& hint, bool topScreen);
     void panel(float x, float y, float w, float h, u32 fill = color::paper);
-    void emblem(float cx, float cy, float r);   // 時計の文字盤を思わせる丸い印 (オリジナルの図形)
 
 private:
     C3D_RenderTarget* top_ = nullptr;

@@ -34,6 +34,9 @@ struct App {
 
 App& the();
 
+// バックアップのフォルダを画面に出す形にする ("SD:/3ds/…/<タイトル ID>/" と "<日時>_<理由>" の 2 行)
+std::string backupWhere(const std::string& dir);
+
 class Scene {
 public:
     virtual ~Scene() = default;

@@ -240,7 +240,8 @@ static void mkdirs(FS_Archive sd, const std::string& path) {
 }
 
 // セーブ領域の dir 以下を SD の dst 以下へ再帰的にコピーする
-static bool copyTree(FS_Archive save, const std::u16string& dir, FS_Archive sd, const std::string& dst, int& count, std::string& err) {
+static bool copyTree(FS_Archive save, const std::u16string& dir, FS_Archive sd, const std::string& dst, int& count, std::string& err,
+                     const std::function<void(const std::string&)>& progress) {
     Handle d;
     if (R_FAILED(FSUSER_OpenDirectory(&d, save, utf16Path(dir)))) { err = "セーブ領域のフォルダを開けません"; return false; }
     mkdirs(sd, dst);
@@ -252,8 +253,9 @@ static bool copyTree(FS_Archive save, const std::u16string& dir, FS_Archive sd, 
         std::u16string src = dir + (dir.back() == u'/' ? u"" : u"/") + name;
         std::string dstPath = dst + "/" + utf16ToUtf8(e.name, 0x106);
         if (e.attributes & FS_ATTRIBUTE_DIRECTORY) {
-            ok = copyTree(save, src, sd, dstPath, count, err);
+            ok = copyTree(save, src, sd, dstPath, count, err, progress);
         } else {
+            if (progress) progress("バックアップ中: " + utf16ToUtf8(e.name, 0x106));
             yw::Bytes data;
             ok = readAll(save, utf16Path(src), data);
             if (ok) ok = writeAll(sd, fsMakePath(PATH_ASCII, dstPath.c_str()), data, true);
@@ -280,9 +282,10 @@ bool SaveStore::backup(const GameTitle& t, const char* reason, std::string& outD
     FS_Archive arch;
     if (R_FAILED(openSave(t, arch))) { err = "セーブ領域を開けません"; return false; }
     int count = 0;
-    bool ok = copyTree(arch, u"/", sdmc_, outDir, count, err);
+    bool ok = copyTree(arch, u"/", sdmc_, outDir, count, err, onProgress);
     FSUSER_CloseArchive(arch);
     if (ok && count == 0) { err = "セーブ領域にファイルがありません"; ok = false; }
+    if (ok) lastBackupDir = outDir;
     return ok;
 }
 

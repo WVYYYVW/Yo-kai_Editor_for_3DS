@@ -8,6 +8,7 @@
 #include <3ds.h>
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -46,6 +47,10 @@ public:
     bool restore(const GameTitle& t, const std::string& backupDir, std::string& err);
 
     static std::string backupRoot(const GameTitle& t);
+    // 最後に成功したバックアップのフォルダ (SD の中のパス。例: /3ds/YokaiEditor/backups/<タイトル ID>/<日時>_open)
+    std::string lastBackupDir;
+    // 進み具合の知らせ (ロード画面に出す)。設定しなければ何もしない
+    std::function<void(const std::string&)> onProgress;
 
 private:
     Result openSave(const GameTitle& t, FS_Archive& arch);

@@ -49,20 +49,40 @@ static void drawEntryDetail(const yw::EntrySpec& spec, const yw::Bytes& e, const
                             const std::string& heading, const std::string& sub) {
     Gfx& g = gfx();
     g.panel(8, 36, 384, 46);
-    g.text(heading, 18, 42, 0.72f, color::ink, Left, 270);
-    g.text(sub, 382, 50, 0.48f, color::inkSoft, Right, 110);
-    g.panel(8, 86, 384, 128);
-    int shown = 0;
-    for (size_t k = 0; k < spec.fields.size() && shown < 14; ++k) {
+    float sw = g.text(sub, 382, 50, 0.48f, color::inkSoft, Right, 110);
+    g.text(heading, 18, 44, 0.66f, color::ink, Left, 364 - sw - 12);
+    // 2 列 × 6 行 = 12 項目ずつ。選んでいる項目があるページを出す
+    constexpr int kPerPage = 12;
+    int pages = (static_cast<int>(spec.fields.size()) + kPerPage - 1) / kPerPage;
+    int page = selField >= 0 ? selField / kPerPage : 0;
+    g.panel(8, 86, 384, 106);
+    if (pages > 1)
+        g.text(std::to_string(page + 1) + "/" + std::to_string(pages), 384, 88, 0.38f, color::inkSoft, Right);
+    for (int shown = 0; shown < kPerPage; ++shown) {
+        size_t k = static_cast<size_t>(page * kPerPage + shown);
+        if (k >= spec.fields.size()) break;
         const yw::FieldDef& f = spec.fields[k];
-        float x = 14 + (shown % 2) * 190, y = 91 + (shown / 2) * 17;
+        float x = 14 + (shown % 2) * 190, y = 96 + (shown / 2) * 15.5f;
         bool ch = edit && edit->changed(f);
         bool sel = static_cast<int>(k) == selField;
-        if (sel) g.rect(x - 2, y, 186, 16, color::select);
-        g.text(f.label, x, y + 1, 0.42f, color::inkSoft, Left, 80);
-        g.text(yw::formatField(e, f), x + 182, y + 1, 0.45f, ch ? color::changed : color::ink, Right, 100);
-        ++shown;
+        if (sel) g.rect(x - 2, y, 186, 15, color::select);
+        float lw = g.text(f.label, x, y + 1, 0.4f, color::inkSoft, Left, 92);
+        g.text(yw::formatField(e, f), x + 180, y + 1, 0.42f, ch ? color::changed : color::ink, Right, 180 - lw - 8);
     }
+}
+
+// 上画面の下の 2 行に説明を出す。入りきらなければ「… (X:続き)」
+static bool drawHelpLines(const std::string& help) {
+    if (help.empty()) return false;
+    Gfx& g = gfx();
+    auto lines = wrap(help, 376, 0.42f);
+    bool more = lines.size() > 2;
+    if (more) {
+        lines.resize(2);
+        lines[1] = lines[1] + " …(X:続き)";
+    }
+    for (size_t i = 0; i < lines.size(); ++i) g.text(lines[i], 12, 194 + i * 13, 0.42f, color::ink, Left, 376);
+    return more;
 }
 
 // ---- 編集画面 ------------------------------------------------------------------------------
@@ -151,6 +171,10 @@ public:
             edit_.set(f, std::clamp(v, f.min, f.max));
         }
         if (in.down & KEY_START) { apply(); return; }
+        if ((in.down & KEY_X) && lv_.cursor < nf && !fields_[lv_.cursor]->help.empty()) {
+            helpText(fields_[lv_.cursor]->label, fields_[lv_.cursor]->help);
+            return;
+        }
         if (in.down & KEY_B) {
             if (edit_.anyChanged() && !confirm("戻る", "適用していない変更があります。\n捨てて戻りますか?", nullptr, true)) return;
             done = true;
@@ -204,8 +228,8 @@ public:
         std::string help;
         if (lv_.cursor < static_cast<int>(fields_.size())) help = fields_[lv_.cursor]->help;
         if (help.empty()) help = edit_.anyChanged() ? "青い項目は、まだ適用していない変更です (START で適用)" : "";
-        if (!help.empty()) g.text(help, 200, 199, 0.42f, color::ink, Center, 384);
-        g.footerHint("A:変える ←→:±1 (L/R+←→:±10) START:適用 B:戻る", true);
+        drawHelpLines(help);
+        g.footerHint("A:変える ←→:±1 (L/R+←→:±10) X:説明 START:適用 B:戻る", true);
     }
     void drawBottom() override {
         Gfx& g = gfx();
@@ -415,7 +439,7 @@ public:
         std::string cond = std::string(yw::sortKeyLabel(q_.key)) + (q_.descending ? "・逆順" : "");
         if (!q_.text.empty()) cond += "  「" + q_.text + "」";
         if (multi_) cond = "複数選択中: " + std::to_string(marked_.size()) + "件 (A:選ぶ R:全部 START:一括編集)";
-        g.text(cond, 200, 200, 0.44f, multi_ ? color::marked : color::ink, Center, 384);
+        g.text(cond, 200, 199, 0.44f, multi_ ? color::marked : color::ink, Center, 384);
         g.footerHint(multi_ ? "A:選ぶ R:全部 START:一括編集 B:やめる" : "A:編集 X:追加 Y:並べ替え L:ツール SELECT:複数選択 B:戻る", true);
     }
     void drawBottom() override {
@@ -558,15 +582,14 @@ public:
         g.headerBar("妖怪大辞典", "ともだち " + std::to_string(friends) + " / 見た " + std::to_string(seen));
         if (lv_.count) {
             const yw::ListRow& r = rows_[view_[lv_.cursor]];
-            g.emblem(70, 110, 52);
-            g.panel(140, 44, 250, 140);
+            g.panel(8, 44, 384, 140);
             char n[16];
             std::snprintf(n, sizeof n, "No.%03d", r.number);
-            g.text(n, 152, 52, 0.5f, color::inkSoft);
-            g.text(r.name, 265, 74, 0.8f, color::ink, Center, 230);
-            g.text("図鑑", 152, 112, 0.48f, color::inkSoft);
+            g.text(n, 20, 52, 0.5f, color::inkSoft);
+            g.text(r.name, 200, 74, 0.8f, color::ink, Center, 360);
+            g.text("図鑑", 20, 112, 0.48f, color::inkSoft);
             g.text(r.flagged ? "ともだちになった" : r.value ? "見た" : "見ていない", 380, 112, 0.5f, color::ink, Right);
-            g.text("持っている数", 152, 140, 0.48f, color::inkSoft);
+            g.text("持っている数", 20, 140, 0.48f, color::inkSoft);
             g.text(std::to_string(r.count) + " 体", 380, 140, 0.5f, color::ink, Right);
         }
         std::string cond = std::string(yw::sortKeyLabel(q_.key)) + (q_.descending ? "・逆順" : "");
@@ -659,14 +682,13 @@ public:
         Gfx& g = gfx();
         g.background(true);
         g.headerBar("プレイヤー", the().title.name);
-        g.emblem(70, 110, 52);
-        g.panel(140, 44, 250, 140);
+        g.panel(8, 44, 384, 140);
         float y = 54;
         for (auto& r : rows_) {
             const yw::PendingEdit& e = edits_[r.first];
-            g.text(r.second->label, 152, y, 0.5f, color::inkSoft, Left, 140);
+            float lw = g.text(r.second->label, 20, y, 0.5f, color::inkSoft, Left, 220);
             g.text(yw::formatField(e.current(), *r.second), 380, y, 0.55f, e.changed(*r.second) ? color::changed : color::ink,
-                   Right, 100);
+                   Right, 360 - lw - 16);
             y += 26;
         }
         if (lv_.cursor < static_cast<int>(rows_.size()))
