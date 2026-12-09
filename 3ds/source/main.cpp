@@ -1,0 +1,27 @@
+// 妖怪ウォッチ セーブエディタ (3DS)
+#include <3ds.h>
+
+#include "app.hpp"
+#include "ui/gfx.hpp"
+#include "ui/widgets.hpp"
+
+int main() {
+    romfsInit();
+    cfguInit();
+    if (!ui::gfx().init()) return 1;
+    // 十字キーを押し続けた時の繰り返し (一覧を速く動かせるように)
+    hidSetRepeatParameters(18, 4);
+
+    app::App& a = app::the();
+    if (!a.store.init()) {
+        ui::message("エラー", "SD カードを開けません。");
+    } else {
+        app::push(app::makeTitleSelect());
+        app::run();
+    }
+    a.store.exit();
+    ui::gfx().exit();
+    cfguExit();
+    romfsExit();
+    return 0;
+}

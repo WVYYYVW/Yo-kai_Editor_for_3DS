@@ -1,0 +1,13 @@
+# ビルドの生成物
+build/
+3ds/build/
+*.3dsx
+*.cia
+*.elf
+*.smdh
+*.map
+# セーブデータは入れない
+*.yw
+*.ywd
+saves/
+__pycache__/

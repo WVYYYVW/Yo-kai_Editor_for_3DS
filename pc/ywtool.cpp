@@ -1,0 +1,214 @@
+// 動作確認用のコマンドラインツール (PC 用)。
+//   ywtool roundtrip <game.yw> <head.yw>          開いて、何も変えずに保存し、元ファイルと一致するか
+//   ywtool decrypt   <game.yw> <head.yw> <out.ywd> 復号済みファイル (Editor 2 と同じ形式) を書き出す
+//   ywtool encrypt   <in.ywd> <out.yw>              復号済みファイルを暗号化する
+//   ywtool tree      <game.yw> <head.yw>            セクションの一覧
+//   ywtool show      <game.yw> <head.yw> <romfs>    編集項目の定義で読んだ内容を表示する
+//   ywtool selftest  <game.yw> <head.yw> <romfs> <out.yw>
+//                    編集項目の定義で値を書き換えて保存し、読み直して確かめる
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+
+#include "ywcore/save.hpp"
+#include "ywcore/specs.hpp"
+#include "ywcore/textcodec.hpp"
+
+using yw::Bytes;
+
+static Bytes readFile(const char* path) {
+    std::ifstream f(path, std::ios::binary);
+    return Bytes(std::istreambuf_iterator<char>(f), {});
+}
+
+static bool writeFile(const char* path, const Bytes& b) {
+    std::ofstream f(path, std::ios::binary);
+    f.write(reinterpret_cast<const char*>(b.data()), b.size());
+    return bool(f);
+}
+
+static std::string readText(const std::string& path) {
+    Bytes b = readFile(path.c_str());
+    return std::string(b.begin(), b.end());
+}
+
+static bool setup(const yw::SaveFile& sf, const std::string& romfs, yw::GameData& d, yw::GameSpecs& s) {
+    Bytes t = readFile((romfs + "/data/sjis.bin").c_str());
+    if (!yw::setSjisTable(t)) { std::fprintf(stderr, "sjis.bin を読めません\n"); return false; }
+    if (!d.load([&](const std::string& n) { return readText(romfs + "/data/yw2/" + n + ".ja.tsv"); })) {
+        std::fprintf(stderr, "データ表を読めません\n");
+        return false;
+    }
+    yw::setupYw2Specs(sf.body, d, s);
+    return true;
+}
+
+static const yw::FieldDef* field(const yw::EntrySpec& s, const std::string& key) {
+    for (auto& f : s.fields)
+        if (f.key == key) return &f;
+    return nullptr;
+}
+
+static int used(const yw::SaveBody& b, const yw::EntrySpec& s) {
+    int n = 0;
+    for (uint32_t i = 0; i < s.count; ++i) n += !yw::entryIsEmpty(s, yw::readEntry(b, s, i));
+    return n;
+}
+
+static void showEntry(const yw::SaveBody& b, const yw::EntrySpec& s, uint32_t i) {
+    Bytes e = yw::readEntry(b, s, i);
+    std::printf("  [%u]", i);
+    for (auto& f : s.fields) std::printf(" %s=%s", f.label.c_str(), yw::formatField(e, f).c_str());
+    std::printf("\n");
+}
+
+static int check(bool ok, const char* what) {
+    std::printf("%s %s\n", ok ? "OK  " : "NG  ", what);
+    return ok ? 0 : 1;
+}
+
+int main(int argc, char** argv) {
+    if (argc < 3) {
+        std::fprintf(stderr, "usage: ywtool roundtrip|decrypt|encrypt|tree ...\n");
+        return 2;
+    }
+    const char* cmd = argv[1];
+    yw::SaveFile sf;
+    if (!std::strcmp(cmd, "encrypt") && argc >= 4) {
+        auto e = sf.loadDecrypted(readFile(argv[2]));
+        if (e != yw::LoadError::None) { std::fprintf(stderr, "%s\n", yw::describe(e)); return 1; }
+        return writeFile(argv[3], sf.save()) ? 0 : 1;
+    }
+    if (argc < 4) return 2;
+    Bytes game = readFile(argv[2]), head = readFile(argv[3]);
+    auto e = sf.load(game, head);
+    if (e != yw::LoadError::None) { std::fprintf(stderr, "%s\n", yw::describe(e)); return 1; }
+
+    if (!std::strcmp(cmd, "roundtrip")) {
+        Bytes again = sf.save();
+        bool same = again == game;
+        // 復号済み形式でも往復できるか
+        yw::SaveFile sf2;
+        bool ywd = sf2.loadDecrypted(sf.saveDecrypted()) == yw::LoadError::None && sf2.save() == game;
+        std::printf("%s %s key=%s\n", same ? "MATCH" : "DIFF", ywd ? "ywd-ok" : "ywd-NG", sf.usedFixedKey ? "fixed" : "head");
+        return same && ywd ? 0 : 1;
+    }
+    if (!std::strcmp(cmd, "decrypt") && argc >= 5) return writeFile(argv[4], sf.saveDecrypted()) ? 0 : 1;
+    if (!std::strcmp(cmd, "tree")) {
+        for (const yw::Section* s : sf.body.all()) {
+            int depth = 0;
+            for (auto p = s->parent; p; p = p->parent) ++depth;
+            std::printf("%*s%02x size=0x%x off=0x%x\n", depth * 2, "", s->id, s->size, s->offset);
+        }
+        return 0;
+    }
+    if ((!std::strcmp(cmd, "show") || !std::strcmp(cmd, "selftest")) && argc >= 5) {
+        static yw::GameData d;
+        static yw::GameSpecs sp;
+        if (!setup(sf, argv[4], d, sp)) return 1;
+        yw::SaveBody& b = sf.body;
+        if (!std::strcmp(cmd, "show")) {
+            std::printf("日本語=%d 真打=%d\n", sp.japanese, sp.shinuchi);
+            showEntry(b, sp.player, 0);
+            for (auto& x : sp.playerExtra) showEntry(b, x, 0);
+            std::printf("%s %d/%u\n", sp.youkai.name.c_str(), used(b, sp.youkai), sp.youkai.count);
+            int shown = 0;
+            for (uint32_t i = 0; i < sp.youkai.count && shown < 6; ++i) {
+                Bytes e = yw::readEntry(b, sp.youkai, i);
+                if (yw::entryIsEmpty(sp.youkai, e)) continue;
+                // ニックネームのあるものを優先して見せる
+                if (shown < 3 && yw::readText(e, *field(sp.youkai, "nickname")).empty()) continue;
+                showEntry(b, sp.youkai, i);
+                ++shown;
+            }
+            for (auto& l : sp.lists) {
+                std::printf("%s %d/%u\n", l.name.c_str(), used(b, l), l.count);
+                for (uint32_t i = 0; i < 3; ++i) showEntry(b, l, i);
+            }
+            int seen = 0, fr = 0;
+            for (int n = 1; n <= 448; ++n) { seen += sp.seen(b, n); fr += sp.befriended(b, n); }
+            std::printf("大辞典 見た=%d ともだち=%d\n", seen, fr);
+            return 0;
+        }
+        // ---- selftest ----
+        if (argc < 6) return 2;
+        int ng = 0;
+        auto setPlayer = [&](yw::EntrySpec& s, const char* key, long long v) {
+            Bytes e = yw::readEntry(b, s, 0);
+            yw::writeField(e, *field(s, key), v);
+            yw::writeEntry(b, s, 0, e);
+        };
+        setPlayer(sp.player, "money", 123456);
+        setPlayer(sp.playerExtra[0], "gasha", 7);
+        int beforeYoukai = used(b, sp.youkai);
+        uint32_t newId = d.youkai.entries()[10].id;
+        int idx = -1;
+        std::string err;
+        ng += check(sp.addYoukai(b, newId, idx, err), "妖怪を追加");
+        Bytes e = yw::readEntry(b, sp.youkai, idx);
+        yw::writeText(e, *field(sp.youkai, "nickname"), "テストまる");
+        yw::writeField(e, *field(sp.youkai, "loaf"), 0);
+        yw::writeField(e, *field(sp.youkai, "ai"), 3);
+        yw::writeField(e, *field(sp.youkai, "sc0"), -5);
+        yw::writeField(e, *field(sp.youkai, "level"), 42);
+        yw::writeEntry(b, sp.youkai, idx, e);
+        yw::EntrySpec& items = sp.lists[0];
+        int it = yw::firstEmpty(b, items);
+        Bytes ie(items.size, 0);
+        yw::writeField(ie, *field(items, "id"), d.consume.entries()[0].id);
+        yw::writeField(ie, *field(items, "count"), 55);
+        yw::writeEntry(b, items, it, ie);
+        sp.setMedallium(b, 1, true, true);
+        sp.setMedallium(b, 2, false, false);
+        Bytes out = sf.save();
+        // 読み直して確かめる
+        yw::SaveFile r;
+        ng += check(r.load(out, head) == yw::LoadError::None, "暗号化したファイルを読み直せる");
+        yw::SaveBody& rb = r.body;
+        auto getPlayer = [&](const yw::EntrySpec& s, const char* key) { return yw::readField(yw::readEntry(rb, s, 0), *field(s, key)); };
+        ng += check(getPlayer(sp.player, "money") == 123456, "お金 = 123456");
+        ng += check(getPlayer(sp.playerExtra[0], "gasha") == 7, "ガシャ = 7");
+        ng += check(used(rb, sp.youkai) == beforeYoukai + 1, "妖怪が 1 体増えた");
+        Bytes re = yw::readEntry(rb, sp.youkai, idx);
+        ng += check(yw::readText(re, *field(sp.youkai, "nickname")) == "テストまる", "ニックネーム (Shift_JIS) が読み戻せる");
+        ng += check(yw::formatField(re, *field(sp.youkai, "loaf")) == "超まじめ", "さぼり度 = 超まじめ");
+        ng += check(yw::readField(re, *field(sp.youkai, "ai")) == 3, "せいかく = 3");
+        ng += check(yw::readField(re, *field(sp.youkai, "sc0")) == -5, "スポーツクラブ HP = -5 (符号つき)");
+        ng += check(yw::readField(re, *field(sp.youkai, "level")) == 42, "レベル = 42");
+        ng += check(yw::readField(re, *field(sp.youkai, "id")) == newId, "妖怪の種類");
+        uint32_t ord = static_cast<uint32_t>(yw::readField(re, *field(sp.youkai, "num1")) |
+                                             yw::readField(re, *field(sp.youkai, "num2")) << 16);
+        bool inOrder = false;
+        for (uint32_t o = 0; o < 0x658; o += 4) inOrder |= static_cast<uint32_t>(rb.read(0x0a, o, 4)) == ord;
+        ng += check(inOrder, "妖怪の並び (0x0a) に新しい妖怪が入った");
+        ng += check(yw::readField(yw::readEntry(rb, items, it), *field(items, "count")) == 55, "どうぐ 追加 ×55");
+        ng += check(sp.seen(rb, 1) && sp.befriended(rb, 1) && !sp.seen(rb, 2) && !sp.befriended(rb, 2), "大辞典 1=ともだち 2=なし");
+        // 変えたセクション以外は 1 バイトも変わっていないこと
+        bool othersSame = true;
+        yw::SaveFile orig;
+        orig.load(game, head);
+        for (const yw::Section* sec : rb.all()) {
+            if (!sec->children.empty()) continue;
+            if (sec->id == 0x01 || sec->id == 0x04 || sec->id == 0x07 || sec->id == 0x09 || sec->id == 0x0a) continue;
+            if (orig.body.readBytes(sec->id, 0, sec->size) != rb.readBytes(sec->id, 0, sec->size)) {
+                std::printf("     変わったセクション: %02x\n", sec->id);
+                othersSame = false;
+            }
+        }
+        ng += check(othersSame, "ほかのセクションは変わっていない");
+        // ツール
+        std::printf("     %s\n", sp.youkaiTools[0].run(rb).c_str());
+        bool ivOk = true;
+        for (uint32_t i = 0; i < sp.youkai.count; ++i) {
+            Bytes x = yw::readEntry(rb, sp.youkai, i);
+            if (yw::entryIsEmpty(sp.youkai, x)) continue;
+            if ((x[0x40] & 1) || x[0x40] / 2 + x[0x41] + x[0x42] + x[0x43] + x[0x44] != 40) ivOk = false;
+        }
+        ng += check(ivOk, "IVを修正 のあと全員の IV が条件を満たす");
+        writeFile(argv[5], out);
+        std::printf("%s\n", ng ? "失敗あり" : "すべて OK");
+        return ng ? 1 : 0;
+    }
+    return 2;
+}

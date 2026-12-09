@@ -1,0 +1,355 @@
+#include "ui/widgets.hpp"
+
+#include <algorithm>
+#include <cstdlib>
+#include <cstring>
+
+namespace ui {
+
+Input& input() {
+    static Input i;
+    return i;
+}
+
+void Input::poll() {
+    hidScanInput();
+    down = hidKeysDown();
+    held = hidKeysHeld();
+    repeat = hidKeysDownRepeat();
+    touchPosition tp;
+    hidTouchRead(&tp);
+    bool now = held & KEY_TOUCH;
+    touchDown = now && !touching;
+    touchUp = !now && touching;
+    if (touchDown) {
+        startX = tx = tp.px; startY = ty = tp.py;
+        dragged = false;
+    }
+    if (now) {
+        lastY = ty;
+        tx = tp.px; ty = tp.py;
+        if (std::abs(tx - startX) > 6 || std::abs(ty - startY) > 6) dragged = true;
+    }
+    touching = now;
+}
+
+bool Input::tapped(float x, float y, float w, float h) const {
+    return touchUp && !dragged && tx >= x && tx < x + w && ty >= y && ty < y + h;
+}
+
+bool frame() {
+    if (!aptMainLoop()) return false;
+    input().poll();
+    return true;
+}
+
+void Button::draw(bool focused, u32 fill) const {
+    Gfx& g = gfx();
+    u32 f = !enabled ? color::stripe : focused ? color::select : fill;
+    g.roundRect(x, y + 2, w, h, 8, color::inkSoft);                  // 影
+    g.roundRect(x, y, w, h, 8, f, color::ink, 2);
+    g.text(label, x + w / 2, y + h / 2 - 8, 0.52f, enabled ? color::ink : color::inkSoft, Center, w - 10);
+}
+
+// ---- 一覧 ---------------------------------------------------------------------------
+
+void ListView::clamp() {
+    if (count <= 0) { cursor = 0; scroll = 0; return; }
+    cursor = std::clamp(cursor, 0, count - 1);
+    int vis = visibleRows();
+    if (cursor < scroll) scroll = cursor;
+    if (cursor >= scroll + vis) scroll = cursor - vis + 1;
+    scroll = std::clamp(scroll, 0, std::max(0, count - vis));
+}
+
+bool ListView::update() {
+    Input& in = input();
+    int vis = visibleRows();
+    if (in.repeat & KEY_DOWN) cursor = (cursor + 1 >= count) ? 0 : cursor + 1;
+    if (in.repeat & KEY_UP) cursor = (cursor - 1 < 0) ? count - 1 : cursor - 1;
+    if (in.repeat & (KEY_R | KEY_RIGHT)) cursor += vis;
+    if (in.repeat & (KEY_L | KEY_LEFT)) cursor -= vis;
+    // 指でなぞってスクロール
+    static float acc = 0;
+    if (in.touching && in.startX >= x && in.startX < x + w && in.startY >= y && in.startY < y + h && in.dragged) {
+        acc += in.lastY - in.ty;
+        int step = static_cast<int>(acc / rowH);
+        if (step) {
+            scroll = std::clamp(scroll + step, 0, std::max(0, count - vis));
+            acc -= step * rowH;
+            cursor = std::clamp(cursor, scroll, scroll + vis - 1);
+        }
+    } else {
+        acc = 0;
+    }
+    clamp();
+    if (in.touchUp && !in.dragged && in.tx >= x && in.tx < x + w - 10 && in.ty >= y && in.ty < y + h) {
+        int row = scroll + static_cast<int>((in.ty - y) / rowH);
+        if (row < count) {
+            bool same = row == cursor;
+            cursor = row;
+            return same;              // 1 回目のタップで選び、同じ行をもう一度で決定
+        }
+    }
+    return false;
+}
+
+void ListView::draw() {
+    Gfx& g = gfx();
+    int vis = visibleRows();
+    for (int i = 0; i < vis && scroll + i < count; ++i) {
+        float ry = y + i * rowH;
+        if (drawRow) drawRow(scroll + i, x, ry, w - 8, rowH, scroll + i == cursor);
+    }
+    if (count > vis) {                                  // スクロールバー
+        float barH = std::max(16.0f, h * vis / count);
+        float barY = y + (h - barH) * scroll / std::max(1, count - vis);
+        g.rect(x + w - 6, y, 6, h, color::stripe);
+        g.roundRect(x + w - 6, barY, 6, barH, 3, color::header);
+    }
+}
+
+void fieldRow(float x, float y, float w, float h, const std::string& label, const std::string& value, bool selected,
+              bool changed, bool marked) {
+    Gfx& g = gfx();
+    u32 bg = selected ? color::select : changed ? color::changedBg : color::paper;
+    g.rect(x, y, w, h - 1, bg);
+    g.rect(x, y + h - 1, w, 1, color::stripe);
+    if (marked) g.rect(x, y, 4, h - 1, color::marked);
+    if (changed) g.rect(x + w - 4, y, 4, h - 1, color::changed);
+    g.text(label, x + 8, y + 3, 0.47f, color::inkSoft, Left, w * 0.42f);
+    g.text(value, x + w - 10, y + 3, 0.5f, changed ? color::changed : color::ink, Right, w * 0.55f);
+}
+
+// ---- ダイアログ ------------------------------------------------------------------------
+
+std::vector<std::string> wrap(const std::string& s, float w, float size) {
+    std::vector<std::string> lines;
+    Gfx& g = gfx();
+    std::string cur;
+    for (size_t i = 0; i < s.size();) {
+        if (s[i] == '\n') { lines.push_back(cur); cur.clear(); ++i; continue; }
+        unsigned char c = s[i];
+        size_t len = c < 0x80 ? 1 : (c >> 5) == 6 ? 2 : (c >> 4) == 14 ? 3 : 4;
+        std::string ch = s.substr(i, len);
+        if (!cur.empty() && g.textWidth(cur + ch, size) > w) { lines.push_back(cur); cur.clear(); }
+        cur += ch;
+        i += len;
+    }
+    if (!cur.empty()) lines.push_back(cur);
+    return lines;
+}
+
+static void dialogFrame(const std::string& title, const std::vector<std::string>& lines, DrawFn drawTop,
+                        const std::vector<Button>& buttons, int focus, bool dangerous) {
+    Gfx& g = gfx();
+    g.beginFrame();
+    g.top();
+    if (drawTop) drawTop();
+    else { g.background(true); g.emblem(200, 125, 60); }
+    g.rect(0, 0, TOP_W, SCREEN_H, color::shade);
+    g.bottom();
+    g.background(false);
+    g.rect(0, 0, BOTTOM_W, SCREEN_H, color::shade);
+    g.roundRect(10, 14, 300, 212, 10, color::paper, color::ink, 3);
+    g.rect(13, 17, 294, 26, dangerous ? color::danger : color::header);
+    g.text(title, 160, 21, 0.55f, color::white, Center, 280);
+    float y = 50;
+    for (auto& l : lines) { g.text(l, 22, y, 0.5f, color::ink, Left, 276); y += 17; }
+    for (size_t i = 0; i < buttons.size(); ++i) buttons[i].draw(static_cast<int>(i) == focus);
+    g.endFrame();
+}
+
+void message(const std::string& title, const std::string& body, DrawFn drawTop) {
+    auto lines = wrap(body, 276, 0.5f);
+    if (lines.size() > 8) lines.resize(8);
+    std::vector<Button> b{{110, 186, 100, 30, "OK"}};
+    while (frame()) {
+        if ((input().down & (KEY_A | KEY_B)) || b[0].hit()) return;
+        dialogFrame(title, lines, drawTop, b, 0, false);
+    }
+}
+
+bool confirm(const std::string& title, const std::string& body, DrawFn drawTop, bool dangerous) {
+    auto lines = wrap(body, 276, 0.5f);
+    if (lines.size() > 8) lines.resize(8);
+    std::vector<Button> b{{30, 186, 120, 30, "はい (A)"}, {170, 186, 120, 30, "いいえ (B)"}};
+    int focus = 1;                                     // 誤操作を防ぐため「いいえ」を選んだ状態で始める
+    while (frame()) {
+        u32 d = input().down;
+        if (d & (KEY_LEFT | KEY_RIGHT)) focus ^= 1;
+        if (b[0].hit()) return true;
+        if (b[1].hit() || (d & KEY_B)) return false;
+        if (d & KEY_A) return focus == 0;
+        dialogFrame(title, lines, drawTop, b, focus, dangerous);
+    }
+    return false;
+}
+
+int choose(const std::string& title, const std::vector<std::string>& options, int initial, DrawFn drawTop) {
+    ListView lv;
+    lv.x = 14; lv.y = 46; lv.w = 292; lv.h = 176; lv.rowH = 22;
+    lv.count = static_cast<int>(options.size());
+    lv.cursor = initial;
+    lv.clamp();
+    lv.drawRow = [&](int i, float x, float y, float w, float h, bool sel) {
+        Gfx& g = gfx();
+        g.rect(x, y, w, h - 1, sel ? color::select : (i % 2 ? color::paper : color::cream));
+        g.text(options[i], x + 8, y + 3, 0.5f, color::ink, Left, w - 16);
+    };
+    while (frame()) {
+        bool picked = lv.update();
+        u32 d = input().down;
+        if (d & KEY_B) return -1;
+        if ((d & KEY_A) || picked) return lv.cursor;
+        Gfx& g = gfx();
+        g.beginFrame();
+        g.top();
+        if (drawTop) drawTop();
+        else { g.background(true); g.emblem(200, 125, 60); }
+        g.rect(0, 0, TOP_W, SCREEN_H, color::shade);
+        g.bottom();
+        g.background(false);
+        g.roundRect(8, 8, 304, 224, 10, color::paper, color::ink, 3);
+        g.rect(11, 11, 298, 28, color::header);
+        g.text(title, 160, 15, 0.55f, color::white, Center, 280);
+        lv.draw();
+        g.endFrame();
+    }
+    return -1;
+}
+
+bool inputText(const std::string& hint, std::string& value, int maxChars, bool multiline) {
+    SwkbdState kb;
+    swkbdInit(&kb, SWKBD_TYPE_NORMAL, 2, maxChars);
+    swkbdSetHintText(&kb, hint.c_str());
+    swkbdSetInitialText(&kb, value.c_str());
+    if (multiline) swkbdSetFeatures(&kb, SWKBD_MULTILINE);
+    std::vector<char> out(maxChars * 4 + 1);
+    SwkbdButton b = swkbdInputText(&kb, out.data(), out.size());
+    if (b != SWKBD_BUTTON_CONFIRM) return false;
+    value = out.data();
+    return true;
+}
+
+bool inputNumber(const std::string& hint, long long& value, long long min, long long max) {
+    SwkbdState kb;
+    int digits = std::max(std::to_string(max).size(), std::to_string(min).size());
+    swkbdInit(&kb, SWKBD_TYPE_NUMPAD, 2, digits);
+    std::string h = hint + " (" + std::to_string(min) + "〜" + std::to_string(max) + ")";
+    swkbdSetHintText(&kb, h.c_str());
+    if (min < 0) swkbdSetNumpadKeys(&kb, '-', 0);
+    std::string init = std::to_string(value);
+    swkbdSetInitialText(&kb, init.c_str());
+    char out[24] = {};
+    if (swkbdInputText(&kb, out, sizeof out) != SWKBD_BUTTON_CONFIRM || !out[0]) return false;
+    long long v = std::strtoll(out, nullptr, 10);
+    value = std::clamp(v, min, max);                   // 範囲外は端の値にそろえる
+    return true;
+}
+
+bool sortMenu(yw::ListQuery& q, const std::vector<yw::SortKey>& keys, bool hasFlag, const std::string& flagLabel,
+              DrawFn drawTop) {
+    yw::ListQuery work = q;
+    int row = 0;
+    while (frame()) {
+        std::vector<std::pair<std::string, std::string>> rows;
+        rows.push_back({"並べ方", yw::sortKeyLabel(work.key)});
+        rows.push_back({"向き", work.descending ? "大きい順・逆順" : "小さい順・正順"});
+        rows.push_back({"名前で探す", work.text.empty() ? "(なし)" : work.text});
+        rows.push_back({"空きの枠", work.hideEmpty ? "隠す" : "表示する"});
+        if (hasFlag)
+            rows.push_back({flagLabel, work.flaggedOnly > 0 ? "ありのみ" : work.flaggedOnly < 0 ? "なしのみ" : "すべて"});
+        rows.push_back({"決定", ""});
+        rows.push_back({"初期状態に戻す", ""});
+        int n = static_cast<int>(rows.size());
+        u32 d = input().down;
+        if (input().repeat & KEY_DOWN) row = (row + 1) % n;
+        if (input().repeat & KEY_UP) row = (row + n - 1) % n;
+        if (d & KEY_B) return false;
+        if (d & KEY_START) { q = work; return true; }
+        int tappedRow = -1;
+        for (int i = 0; i < n; ++i)
+            if (input().tapped(14, 44 + i * 26, 292, 24)) tappedRow = i;
+        if (tappedRow >= 0) row = tappedRow;
+        bool act = (d & KEY_A) || tappedRow >= 0;
+        bool left = input().repeat & KEY_LEFT, right = input().repeat & KEY_RIGHT;
+        std::string label = rows[row].first;
+        if (act || left || right) {
+            int dir = left ? -1 : 1;
+            if (label == "並べ方") {
+                auto it = std::find(keys.begin(), keys.end(), work.key);
+                int k = it == keys.end() ? 0 : static_cast<int>(it - keys.begin());
+                k = (k + dir + static_cast<int>(keys.size())) % static_cast<int>(keys.size());
+                work.key = keys[k];
+            } else if (label == "向き") {
+                work.descending = !work.descending;
+            } else if (label == "名前で探す" && act) {
+                inputText("名前の一部 (ひらがな・カタカナどちらでも)", work.text, 20);
+            } else if (label == "空きの枠") {
+                work.hideEmpty = !work.hideEmpty;
+            } else if (label == flagLabel && hasFlag) {
+                work.flaggedOnly = ((work.flaggedOnly + 1 + dir) % 3 + 3) % 3 - 1;
+            } else if (label == "決定" && act) {
+                q = work;
+                return true;
+            } else if (label == "初期状態に戻す" && act) {
+                work = yw::ListQuery{};
+            }
+        }
+        Gfx& g = gfx();
+        g.beginFrame();
+        g.top();
+        if (drawTop) drawTop();
+        else g.background(true);
+        g.rect(0, 0, TOP_W, SCREEN_H, color::shade);
+        g.bottom();
+        g.background(false);
+        g.roundRect(8, 6, 304, 210, 10, color::paper, color::ink, 3);
+        g.rect(11, 9, 298, 28, color::header);
+        g.text("並べ替え・絞り込み", 160, 13, 0.55f, color::white, Center, 280);
+        for (int i = 0; i < n; ++i) {
+            float y = 44 + i * 26;
+            bool sel = i == row;
+            if (rows[i].second.empty()) {
+                Button{60, y, 200, 24, rows[i].first}.draw(sel);
+            } else {
+                g.roundRect(14, y, 292, 24, 6, sel ? color::select : color::cream, color::ink, 1);
+                g.text(rows[i].first, 22, y + 4, 0.48f, color::inkSoft, Left, 110);
+                g.text("◀ " + rows[i].second + " ▶", 296, y + 4, 0.5f, color::ink, Right, 170);
+            }
+        }
+        g.footerHint("↑↓:選ぶ ←→/A:変える START:決定 B:やめる", false);
+        g.endFrame();
+    }
+    return false;
+}
+
+void helpText(const std::string& title, const std::string& body) {
+    auto lines = wrap(body, 370, 0.48f);
+    int scroll = 0;
+    int vis = 11;
+    while (frame()) {
+        u32 d = input().down;
+        if (d & (KEY_A | KEY_B)) return;
+        if (input().repeat & KEY_DOWN) scroll = std::min(scroll + 1, std::max(0, static_cast<int>(lines.size()) - vis));
+        if (input().repeat & KEY_UP) scroll = std::max(scroll - 1, 0);
+        Button ok{110, 196, 100, 30, "閉じる"};
+        if (ok.hit()) return;
+        Gfx& g = gfx();
+        g.beginFrame();
+        g.top();
+        g.background(true);
+        g.headerBar(title);
+        g.panel(8, 36, 384, 196);
+        for (int i = 0; i < vis && scroll + i < static_cast<int>(lines.size()); ++i)
+            g.text(lines[scroll + i], 16, 44 + i * 17, 0.48f, color::ink);
+        g.bottom();
+        g.background(false);
+        g.emblem(160, 100, 50);
+        ok.draw(true);
+        g.endFrame();
+    }
+}
+
+}  // namespace ui

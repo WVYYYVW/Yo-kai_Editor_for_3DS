@@ -1,0 +1,50 @@
+// ゲームごとのデータ表と編集項目の定義 (画面に依存しない)。
+#pragma once
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "ywcore/editor.hpp"
+#include "ywcore/gamedata.hpp"
+#include "ywcore/save.hpp"
+
+namespace yw {
+
+// ゲームごとのデータ表 (romfs/data/<game>/<name>.<lang>.tsv)
+struct GameData {
+    DataTable youkai, youkaiNum, soul, consume, equipment, important, creature, ai;
+    DataTable item;          // どうぐ一覧で選べるもの = いきもの (creature) + どうぐ (consume)
+    // name → TSV の中身 を返す関数で読み込む (3DS では romfs、PC ではファイル)
+    bool load(const std::function<std::string(const std::string& name)>& readTsv);
+};
+
+// 一覧に付けるツール (自動付番・IVを修正 など)
+struct ListTool {
+    std::string label;
+    std::string description;                         // 実行前の確認に出す説明
+    std::function<std::string(SaveBody&)> run;       // 戻り値: 結果のメッセージ
+};
+
+struct GameSpecs {
+    EntrySpec youkai;                    // ともだち妖怪
+    std::vector<EntrySpec> lists;        // どうぐ・そうび・だいじなもの・魂 (メニューに並ぶ順)
+    std::vector<uint16_t> listBase;      // lists ごとの番号1 の基準値 (自動付番用)
+    EntrySpec player;                    // プレイヤーの情報 (1 枠だけの一覧として扱う)
+    std::vector<EntrySpec> playerExtra;
+    // 図鑑 (妖怪大辞典): 図鑑番号 n (1〜) の 見た / ともだちになった
+    std::function<bool(const SaveBody&, int number)> seen, befriended;
+    std::function<void(SaveBody&, int number, bool seen, bool befriended)> setMedallium;
+    // 新しい妖怪の枠を作る (ID を入れ、通し番号・並びを決める)
+    std::function<bool(SaveBody&, uint32_t youkaiId, int& newIndex, std::string& err)> addYoukai;
+    // 妖怪の枠を消す前に呼ぶ (並びのセクションから外す)
+    std::function<void(SaveBody&, uint32_t index)> onClearYoukai;
+    std::vector<ListTool> youkaiTools;
+    bool japanese = true, shinuchi = true;
+};
+
+// 妖怪ウォッチ2 の定義を作る。d と s は呼び出し後も同じ場所にあること (関数が指し続ける)
+void setupYw2Specs(const SaveBody& body, const GameData& d, GameSpecs& s);
+// 一覧の自動付番 (ID が 0 でない枠に、番号1 = base + k、番号2 = k + 1)。振り直した数を返す
+int autoNumber(SaveBody& b, const EntrySpec& s, uint16_t base);
+
+}  // namespace yw

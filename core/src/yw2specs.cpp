@@ -1,0 +1,343 @@
+// 妖怪ウォッチ2 (元祖・本家・真打) のセーブの編集項目。
+// 位置と大きさは docs/spec_items_player.md と docs/spec_youkai.md (Yo-kai Editor 2 の解析と実セーブで確認) による。
+#include <algorithm>
+#include <cstring>
+#include <ctime>
+
+#include "ywcore/specs.hpp"
+
+namespace yw {
+
+namespace {
+
+constexpr uint32_t SEC_YOUKAI = 0x07, SEC_YOUKAI_ORDER = 0x0a, SEC_ITEMS = 0x04, SEC_EQUIP = 0x05,
+                   SEC_IMPORTANT = 0x06, SEC_SOUL = 0x13, SEC_MEDAL = 0x01, SEC_MONEY = 0x09, SEC_MYID = 0x14;
+
+FieldDef num(const char* key, const char* label, uint32_t off, int width, long long mn, long long mx,
+             const char* help = "", bool isSigned = false) {
+    FieldDef f;
+    f.key = key; f.label = label; f.help = help; f.kind = FieldKind::Number;
+    f.offset = off; f.width = width; f.min = mn; f.max = mx; f.isSigned = isSigned;
+    return f;
+}
+FieldDef table(const char* key, const char* label, uint32_t off, int width, const DataTable* t, const char* help = "") {
+    FieldDef f = num(key, label, off, width, 0, 0xFFFFFFFFll, help);
+    f.kind = FieldKind::Table;
+    f.table = t;
+    return f;
+}
+FieldDef advanced(FieldDef f) {   // 番号1・番号2 など、ふつうは変えない項目
+    f.help = "ゲームが中で使う通し番号です。ふつうは変えないでください (一覧の「自動付番」で振り直せます)";
+    return f;
+}
+
+bool idIsZero(const Bytes& e) { return e.size() >= 8 && !(e[4] | e[5] | e[6] | e[7]); }
+
+uint32_t rd32(const Bytes& e, size_t o) { return e[o] | e[o + 1] << 8 | e[o + 2] << 16 | static_cast<uint32_t>(e[o + 3]) << 24; }
+void wr32(Bytes& e, size_t o, uint32_t v) { for (int i = 0; i < 4; ++i) e[o + i] = static_cast<uint8_t>(v >> (8 * i)); }
+uint16_t rd16(const Bytes& e, size_t o) { return static_cast<uint16_t>(e[o] | e[o + 1] << 8); }
+void wr16(Bytes& e, size_t o, uint16_t v) { e[o] = static_cast<uint8_t>(v); e[o + 1] = static_cast<uint8_t>(v >> 8); }
+
+}  // namespace
+
+// 一覧の自動付番 (Editor 2 と同じ): ID が 0 でない枠に、番号1 = 基準値 + k、番号2 = k + 1
+int autoNumber(SaveBody& b, const EntrySpec& s, uint16_t base) {
+    int k = 0;
+    for (uint32_t i = 0; i < s.count; ++i) {
+        Bytes e = readEntry(b, s, i);
+        if (idIsZero(e)) continue;
+        wr16(e, 0, static_cast<uint16_t>(base + k));
+        wr16(e, 2, static_cast<uint16_t>(k + 1));
+        writeEntry(b, s, i, e);
+        ++k;
+    }
+    return k;
+}
+
+namespace {
+
+// 日本語版か (文字列が Shift_JIS か)。Editor 2 の判定 (0x420220) と同じ:
+// セクション 0xf2 の先頭が 4 なら真打 (日本語)、そうでなくセクション 0x0b の長さが 0x1394 なら日本語
+struct Variant { bool japanese = true, shinuchi = true; };
+Variant detect(const SaveBody& b) {
+    Variant v;
+    v.shinuchi = b.find(0xf2) && b.read(0xf2, 0, 1) == 4;
+    const Section* s0b = b.find(0x0b);
+    v.japanese = v.shinuchi || (s0b && s0b->size == 0x1394);
+    return v;
+}
+
+// 図鑑の 1 ビット (図鑑番号 n → start + n/8 の n%8 ビット目、下位ビットから)
+bool getBit(const SaveBody& b, uint32_t start, int n) {
+    if (n < 1 || n > 448) return false;
+    return (b.read(SEC_MEDAL, start + n / 8, 1) >> (n % 8)) & 1;
+}
+void setBit(SaveBody& b, uint32_t start, int n, bool on) {
+    if (n < 1 || n > 448) return;
+    uint32_t v = static_cast<uint32_t>(b.read(SEC_MEDAL, start + n / 8, 1));
+    v = on ? (v | 1u << (n % 8)) : (v & ~(1u << (n % 8)));
+    b.write(SEC_MEDAL, start + n / 8, 1, v);
+}
+
+// 妖怪の並び (セクション 0x0a)。使っている枠の (番号1 | 番号2 << 16) が詰めて並ぶ (ゲーム内の一覧の順と思われる)
+void orderAdd(SaveBody& b, uint32_t v) {
+    const Section* s = b.find(SEC_YOUKAI_ORDER);
+    if (!s) return;
+    for (uint32_t o = 0; o + 4 <= s->size; o += 4)
+        if (static_cast<uint32_t>(b.read(SEC_YOUKAI_ORDER, o, 4)) == 0) { b.write(SEC_YOUKAI_ORDER, o, 4, v); return; }
+}
+void orderRemove(SaveBody& b, uint32_t v) {
+    const Section* s = b.find(SEC_YOUKAI_ORDER);
+    if (!s || !v) return;
+    uint32_t n = s->size / 4;
+    std::vector<uint32_t> list;
+    for (uint32_t i = 0; i < n; ++i) {
+        uint32_t x = static_cast<uint32_t>(b.read(SEC_YOUKAI_ORDER, 4 * i, 4));
+        if (x && x != v) list.push_back(x);
+    }
+    for (uint32_t i = 0; i < n; ++i) b.write(SEC_YOUKAI_ORDER, 4 * i, 4, i < list.size() ? list[i] : 0);
+}
+
+}  // namespace
+
+namespace {
+const char* const kLoafHelp =
+    "さぼり度 (サボり癖) です。戦闘中にどれだけサボるかを表します。"
+    "セーブには 0〜5 の数で入っていて、ゲーム内では「超まじめ」〜「超ずぼら」と表示されます。"
+    "(数と表示の対応は実セーブの分布からの推定です)";
+const char* const kIvHelp =
+    "IV (個体値): 妖怪ごとに生まれつき決まる、能力の伸び方の配分。"
+    "HP は 2 倍の値で入ります。正しい値は「HP÷2 + ちから + ようりょく + まもり + すばやさ = 40」。"
+    "合わないと改造と判定されることがあります (一覧の L メニュー「IVを修正」で直せます)";
+const char* const kEvHelp =
+    "EV (努力値): 戦闘やアイテムで後から増える分。0〜127。上げるほど各能力が伸びます";
+const char* const kScHelp =
+    "スポーツクラブで鍛えた分 (−10〜25)。マイナスにもなります";
+}  // namespace
+
+void setupYw2Specs(const SaveBody& body, const GameData& d, GameSpecs& s) {
+    Variant var = detect(body);
+    s = GameSpecs{};
+    s.japanese = var.japanese;
+    s.shinuchi = var.shinuchi;
+    GameSpecs* self = &s;
+    const GameData* data = &d;
+
+    // ---- ともだち妖怪 (セクション 7、0x5C × 406) ----
+    EntrySpec& y = s.youkai;
+    y.name = "ともだち妖怪";
+    y.section = SEC_YOUKAI; y.start = 0; y.size = 0x5C; y.count = 406;
+    y.isEmpty = idIsZero;
+    y.fields.push_back(table("id", "妖怪", 0x04, 4, &d.youkai, "妖怪の種類"));
+    {
+        FieldDef f; f.key = "nickname"; f.label = "ニックネーム"; f.kind = FieldKind::Text;
+        f.offset = 0x08; f.textBytes = 0x18; f.sjis = var.japanese;
+        f.help = "空にすると元の名前で表示されます";
+        y.fields.push_back(f);
+    }
+    y.fields.push_back(num("level", "レベル", 0x4F, 1, 1, 99));
+    y.fields.push_back(num("exp", "経験値 (このレベル)", 0x34, 4, 0, 999999, "今のレベルになってからためた経験値"));
+    {
+        FieldDef f = num("loaf", "さぼり度", 0x54, 1, 0, 15, kLoafHelp);
+        f.kind = FieldKind::Choice; f.shift = 4; f.bits = 4;
+        const char* labels[] = {"超まじめ", "まじめ", "すなお", "気まま", "ずぼら", "超ずぼら"};
+        for (int i = 0; i < 6; ++i) f.choices.push_back({i, labels[i]});
+        y.fields.push_back(f);
+    }
+    {
+        FieldDef f = num("ai", "せいかく", 0x54, 1, 1, 12, "戦い方の性格 (短気・れいせい など)");
+        f.kind = FieldKind::Choice; f.shift = 0; f.bits = 4;
+        for (auto& e : d.ai.entries()) f.choices.push_back({static_cast<long long>(e.id), e.name});
+        y.fields.push_back(f);
+    }
+    const char* stat[] = {"HP", "ちから", "ようりょく", "まもり", "すばやさ"};
+    for (int i = 0; i < 5; ++i) {
+        std::string label = std::string("IV ") + stat[i];
+        FieldDef f = num("", "", 0x40 + i, 1, 0, i == 0 ? 80 : 40, kIvHelp);
+        f.key = "iv" + std::to_string(i); f.label = label;
+        y.fields.push_back(f);
+    }
+    for (int i = 0; i < 5; ++i) {
+        FieldDef f = num("", "", 0x45 + i, 1, 0, 127, kEvHelp);
+        f.key = "ev" + std::to_string(i); f.label = std::string("EV ") + stat[i];
+        y.fields.push_back(f);
+    }
+    for (int i = 0; i < 5; ++i) {
+        FieldDef f = num("", "", 0x4A + i, 1, -10, 25, kScHelp, true);
+        f.key = "sc" + std::to_string(i); f.label = std::string("SC ") + stat[i];
+        y.fields.push_back(f);
+    }
+    y.fields.push_back(num("owner", "持ち主 ID", 0x3C, 4, 0, 0xFFFFFFFFll,
+                           "最初の持ち主のプレイヤー ID。自分の ID と違うと「もらった妖怪」扱いになります"));
+    y.fields.push_back(advanced(num("num1", "番号1", 0x00, 2, 0, 0xFFFF)));
+    y.fields.push_back(advanced(num("num2", "番号2", 0x02, 2, 0, 0xFFFF)));
+
+    // ---- どうぐ・そうび・だいじなもの・魂 ----
+    auto list = [&](const char* name, uint32_t sec, uint32_t size, uint32_t count, uint16_t base, const DataTable* t) {
+        EntrySpec e;
+        e.name = name; e.section = sec; e.start = 0; e.size = size; e.count = count;
+        e.isEmpty = idIsZero;
+        e.fields.push_back(table("id", "種類", 0x04, 4, t));
+        e.fields.push_back(advanced(num("num1", "番号1", 0x00, 2, base, 0xFFFF)));
+        e.fields.push_back(advanced(num("num2", "番号2", 0x02, 2, 0, 0xFFFF)));
+        return e;
+    };
+    EntrySpec items = list("どうぐ", SEC_ITEMS, 0x0C, 430, 0x0000, &d.item);
+    items.fields.insert(items.fields.begin() + 1, num("count", "個数", 0x08, 1, 0, 99));
+    EntrySpec equip = list("そうび", SEC_EQUIP, 0x10, 90, 0x1000, &d.equipment);
+    equip.fields.insert(equip.fields.begin() + 1, num("count", "個数", 0x08, 1, 0, 99));
+    equip.fields.insert(equip.fields.begin() + 2,
+                        num("count2", "個数2", 0x0C, 1, 0, 99, "意味は未確認 (装備中の数の可能性)。ふつうは 0"));
+    EntrySpec important = list("だいじなもの", SEC_IMPORTANT, 0x08, 180, 0x2000, &d.important);
+    EntrySpec soul = list("魂", SEC_SOUL, 0x0C, 100, 0x3000, &d.soul);
+    soul.fields.insert(soul.fields.begin() + 1, num("level", "レベル", 0x0A, 1, 1, 10));
+    soul.fields.insert(soul.fields.begin() + 2, num("exp", "経験値", 0x08, 2, 0, 0xFFFF));
+    s.lists = {items, equip, important, soul};
+    s.listBase = {0x0000, 0x1000, 0x2000, 0x3000};
+
+    // ---- プレイヤー (お金・ガシャ) ----
+    EntrySpec money;
+    money.name = "お金"; money.section = SEC_MONEY; money.start = 0x14; money.size = 4; money.count = 1;
+    money.fields.push_back(num("money", "お金", 0, 4, 0, 999999, "所持金 (最大 999999)"));
+    EntrySpec gasha;
+    gasha.name = "ガシャ"; gasha.section = SEC_MEDAL; gasha.start = 0x150; gasha.size = 1; gasha.count = 1;
+    gasha.fields.push_back(num("gasha", "今日の残りガシャ回数", 0, 1, 0, 255, "その日にまわせる残りの回数"));
+    s.player = money;
+    s.playerExtra = {gasha};
+
+    // ---- 妖怪大辞典 (セクション 1) ----
+    uint32_t seenAt = var.shinuchi ? 0x408 : 0x400;
+    std::vector<uint32_t> friendAt = var.shinuchi ? std::vector<uint32_t>{0x448} : std::vector<uint32_t>{0x440, 0x5EC};
+    s.seen = [seenAt](const SaveBody& b, int n) { return getBit(b, seenAt, n); };
+    s.befriended = [friendAt](const SaveBody& b, int n) {
+        for (uint32_t a : friendAt)
+            if (getBit(b, a, n)) return true;
+        return false;
+    };
+    s.setMedallium = [seenAt, friendAt](SaveBody& b, int n, bool seen, bool fr) {
+        setBit(b, seenAt, n, seen || fr);
+        for (uint32_t a : friendAt) setBit(b, a, n, fr);
+    };
+
+    // ---- 妖怪を新しく加える ----
+    s.addYoukai = [self](SaveBody& b, uint32_t id, int& newIndex, std::string& err) {
+        const EntrySpec& ys = self->youkai;
+        int idx = firstEmpty(b, ys);
+        if (idx < 0) { err = "妖怪の枠 (406) がいっぱいです。"; return false; }
+        // 見本: 同じ種類の妖怪があればそれ、なければ最初の妖怪 (ゲーム内の意味が分かっていない部分を、正しい形のまま持ってくるため)
+        Bytes tmpl, first;
+        uint16_t maxN1 = 0, maxN2 = 0;
+        std::vector<bool> n1used(0x10000, false);
+        for (uint32_t i = 0; i < ys.count; ++i) {
+            Bytes e = readEntry(b, ys, i);
+            if (idIsZero(e)) continue;
+            if (first.empty()) first = e;
+            if (tmpl.empty() && rd32(e, 4) == id) tmpl = e;
+            n1used[rd16(e, 0)] = true;
+            maxN1 = std::max(maxN1, rd16(e, 0));
+            maxN2 = std::max(maxN2, rd16(e, 2));
+        }
+        Bytes e(ys.size, 0);
+        bool sameKind = !tmpl.empty();
+        if (sameKind) e = tmpl;
+        else if (!first.empty()) e = first;
+        // 種類ごとに決まる値・個体の値を新しくする
+        wr32(e, 4, id);
+        std::memset(&e[0x08], 0, 0x18);                      // ニックネームなし
+        e[0x4F] = 1;                                         // レベル 1
+        wr32(e, 0x34, 0);                                    // 経験値 0
+        if (!sameKind) {
+            // IV: 40 点を均等に (HP は 2 倍で入る) → HP 16, 他 8
+            e[0x40] = 16; e[0x41] = e[0x42] = e[0x43] = e[0x44] = 8;
+            e[0x54] = static_cast<uint8_t>(2 << 4 | 7);      // すなお・協力的
+        }
+        for (int i = 0x45; i <= 0x4E; ++i) e[i] = 0;         // EV・スポーツクラブ 0
+        wr32(e, 0x3C, static_cast<uint32_t>(b.read(SEC_MYID, 0, 4)));   // 持ち主 = 自分
+        // 番号1 はほかと重ならない値 (ゲームの作る値と同じく枠の位置を優先)、番号2 は最後
+        uint16_t n1 = static_cast<uint16_t>(idx);
+        if (n1used[n1]) n1 = static_cast<uint16_t>(maxN1 + 1);
+        uint16_t n2 = static_cast<uint16_t>(maxN2 + 1);
+        wr16(e, 0, n1);
+        wr16(e, 2, n2);
+        if (!writeEntry(b, ys, idx, e)) { err = "書き込めませんでした。"; return false; }
+        orderAdd(b, n1 | static_cast<uint32_t>(n2) << 16);
+        newIndex = idx;
+        return true;
+    };
+    s.onClearYoukai = [self](SaveBody& b, uint32_t index) {
+        Bytes e = readEntry(b, self->youkai, index);
+        if (!idIsZero(e)) orderRemove(b, rd16(e, 0) | static_cast<uint32_t>(rd16(e, 2)) << 16);
+    };
+
+    // ---- 一覧のツール (Editor 2 の機能) ----
+    s.youkaiTools.push_back({"IVを修正",
+        "IV の合計が正しくない妖怪 (HP が奇数、または HP÷2 + 他 4 つ ≠ 40) の IV を、40 点を無作為に配り直して直します。",
+        [self](SaveBody& b) {
+            const EntrySpec& ys = self->youkai;
+            int fixed = 0;
+            uint32_t seed = static_cast<uint32_t>(std::time(nullptr)) | 1;
+            for (uint32_t i = 0; i < ys.count; ++i) {
+                Bytes e = readEntry(b, ys, i);
+                if (idIsZero(e)) continue;
+                if (!(e[0x40] & 1) && e[0x40] / 2 + e[0x41] + e[0x42] + e[0x43] + e[0x44] == 40) continue;
+                int pts[5] = {};
+                for (int k = 0; k < 40; ++k) {
+                    seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5;
+                    int st;
+                    do { st = static_cast<int>(seed % 5); seed = seed * 1103515245u + 12345u; }
+                    while (pts[st] >= 40);
+                    ++pts[st];
+                }
+                e[0x40] = static_cast<uint8_t>(pts[0] * 2);
+                for (int k = 1; k < 5; ++k) e[0x40 + k] = static_cast<uint8_t>(pts[k]);
+                writeEntry(b, ys, i, e);
+                ++fixed;
+            }
+            return std::to_string(fixed) + " 体の IV を直しました。";
+        }});
+    s.youkaiTools.push_back({"IDを修正",
+        "すべての妖怪の「持ち主 ID」を、自分のプレイヤー ID にそろえます (もらった妖怪も自分の妖怪になります)。",
+        [self, data](SaveBody& b) {
+            const EntrySpec& ys = self->youkai;
+            uint32_t my = static_cast<uint32_t>(b.read(SEC_MYID, 0, 4));
+            int n = 0;
+            for (uint32_t i = 0; i < ys.count; ++i) {
+                Bytes e = readEntry(b, ys, i);
+                if (idIsZero(e) || !data->youkai.byId(rd32(e, 4))) continue;
+                wr32(e, 0x3C, my);
+                writeEntry(b, ys, i, e);
+                ++n;
+            }
+            return std::to_string(n) + " 体の持ち主 ID を自分にしました。";
+        }});
+    s.youkaiTools.push_back({"自動付番",
+        "使っている枠に、番号1・番号2 を前から順に振り直します。あわせて妖怪の並び (セクション 0x0a) も枠の順に作り直します。",
+        [self](SaveBody& b) {
+            const EntrySpec& ys = self->youkai;
+            int n = autoNumber(b, ys, 0);
+            const Section* sec = b.find(SEC_YOUKAI_ORDER);
+            if (sec) {
+                uint32_t k = 0;
+                for (uint32_t i = 0; i < ys.count && 4 * k + 4 <= sec->size; ++i) {
+                    Bytes e = readEntry(b, ys, i);
+                    if (idIsZero(e)) continue;
+                    b.write(SEC_YOUKAI_ORDER, 4 * k++, 4, rd16(e, 0) | static_cast<uint32_t>(rd16(e, 2)) << 16);
+                }
+                for (; 4 * k + 4 <= sec->size; ++k) b.write(SEC_YOUKAI_ORDER, 4 * k, 4, 0);
+            }
+            return std::to_string(n) + " 体に番号を振り直しました。";
+        }});
+}
+
+bool GameData::load(const std::function<std::string(const std::string&)>& readTsv) {
+    auto L = [&](DataTable& t, const char* name) { return t.loadTsv(readTsv(name)); };
+    bool ok = L(youkai, "youkai") & L(youkaiNum, "youkaiNum") & L(soul, "soul") & L(consume, "consume") &
+              L(equipment, "equipment") & L(important, "important") & L(creature, "creature") & L(ai, "ai");
+    // どうぐ一覧の選択肢: Editor 2 と同じく いきもの → どうぐ の順
+    std::string c = readTsv("creature"), u = readTsv("consume");
+    if (!c.empty() && c.back() != '\n') c += '\n';
+    ok &= item.loadTsv(c + u);
+    return ok;
+}
+
+}  // namespace yw
