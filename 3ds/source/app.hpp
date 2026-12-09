@@ -78,6 +78,7 @@ std::unique_ptr<Scene> makeCheatCode();
 std::unique_ptr<Scene> makeBackups();
 std::unique_ptr<Scene> makeGuide();     // 使い方 (閉じると、初めての起動では出さない印を SD に残す)
 bool guideSeen();                       // 使い方を一度見たか
+void showSplash();                      // 起動したときのクレジット (少し出して消える。押すと飛ばす)
 
 // 表から 1 つ選ぶ (並べ替え・検索つき)。選ばなければ false
 bool pickFromTable(const std::string& title, const yw::DataTable& table, uint32_t& id, bool allowNone,

@@ -10,7 +10,7 @@ import sys
 from PIL import Image
 
 TITLE = '妖怪ウォッチ セーブエディタ'
-DESCRIPTION = '妖怪ウォッチ2・3 のセーブを 3DS 上で編集'
+DESCRIPTION = '妖怪ウォッチ2・3・バスターズのセーブを 3DS 上で編集'
 PUBLISHER = 'WVYYYVW'
 
 

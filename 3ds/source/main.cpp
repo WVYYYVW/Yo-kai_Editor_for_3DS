@@ -12,6 +12,7 @@ int main() {
     // 十字キーを押し続けた時の繰り返し (一覧を速く動かせるように)
     hidSetRepeatParameters(18, 4);
 
+    app::showSplash();
     app::App& a = app::the();
     a.store.onProgress = ui::setLoadingStep;   // バックアップ中のファイル名をロード画面に出す
     if (!a.store.init()) {

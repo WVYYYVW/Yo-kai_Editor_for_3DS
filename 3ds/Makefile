@@ -23,11 +23,11 @@ INCLUDES    := source ../core/include
 ROMFS       := romfs
 
 APP_TITLE        := 妖怪ウォッチ セーブエディタ
-APP_DESCRIPTION  := 妖怪ウォッチ2・3 のセーブを 3DS 上で編集
+APP_DESCRIPTION  := 妖怪ウォッチ2・3・バスターズのセーブを 3DS 上で編集
 APP_AUTHOR       := WVYYYVW
 APP_PRODUCT_CODE := CTR-H-YKED
 APP_UNIQUE_ID    := 0xF7E52
-APP_VERSION      := 1.4.0
+APP_VERSION      := 1.5.0
 
 ICON        := assets/icon.png
 SMDH        := assets/icon.smdh
@@ -43,7 +43,8 @@ BANNERTOOL ?= $(if $(wildcard bannertool.exe bannertool),./bannertool,bannertool
 
 #---------------------------------------------------------------------------------
 ARCH     := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
-CFLAGS   := -g -Wall -O2 -mword-relocations -ffunction-sections $(ARCH) $(INCLUDE) -D__3DS__
+CFLAGS   := -g -Wall -O2 -mword-relocations -ffunction-sections $(ARCH) $(INCLUDE) -D__3DS__ \
+            -DAPP_VERSION_STR=\"$(APP_VERSION)\" -DAPP_AUTHOR_STR=\"$(APP_AUTHOR)\"
 CXXFLAGS := $(CFLAGS) -fno-rtti -std=gnu++17
 ASFLAGS  := -g $(ARCH)
 LDFLAGS   = -specs=3dsx.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
@@ -84,7 +85,7 @@ cia: 3dsx
 	@$(MAKEROM) -f cia -o $(TARGET).cia -elf $(TARGET).elf -rsf $(RSF) -target t -exefslogo \
 		-icon $(SMDH) -banner $(BUILD)/banner.bnr \
 		-DAPP_TITLE=YokaiEditor -DAPP_PRODUCT_CODE=$(APP_PRODUCT_CODE) -DAPP_UNIQUE_ID=$(APP_UNIQUE_ID) \
-		-DAPP_ROMFS=$(ROMFS) -major 1 -minor 4 -micro 0
+		-DAPP_ROMFS=$(ROMFS) -major $(word 1,$(subst ., ,$(APP_VERSION))) -minor $(word 2,$(subst ., ,$(APP_VERSION))) -micro $(word 3,$(subst ., ,$(APP_VERSION)))
 	@echo "作成: $(TARGET).cia"
 
 clean:
