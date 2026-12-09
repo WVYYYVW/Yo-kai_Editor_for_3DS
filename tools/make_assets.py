@@ -14,7 +14,7 @@ os.makedirs(out, exist_ok=True)
 
 # アイコンの元の絵 (assets/src/icon_source.png)。キャラクターの全身が入るように切り抜く
 SRC = os.path.join(out, 'src', 'icon_source.png')
-CROP = (20, 0, 310, 290)
+CROP = (0, 6, 249, 255)   # 顔が真ん中に来る正方形 (元の絵は 249x264)
 picture = Image.open(SRC).convert('RGB').crop(CROP)
 
 # アイコン 48x48
