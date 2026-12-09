@@ -85,6 +85,8 @@ public:
     void resetView();
     // 描いた回数 (アニメーションの時計。1 秒に 60)
     u32 frameCount() const { return frames_; }
+    // タイトル画面の題字の絵 (romfs:/gfx/title.t3x、384×94)。中心 x・上端 y に描く。絵が無ければ false
+    bool titleLogo(float cx, float y);
 
     // よく使う部品
     void background(bool topScreen);
@@ -96,6 +98,7 @@ private:
     C3D_RenderTarget* top_ = nullptr;
     C3D_RenderTarget* bottom_ = nullptr;
     C2D_TextBuf buf_ = nullptr;
+    C2D_SpriteSheet logo_ = nullptr;
     u32 frames_ = 0;
 };
 

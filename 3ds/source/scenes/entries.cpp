@@ -49,7 +49,7 @@ static void drawEntryCard(const yw::EntrySpec& spec, const yw::Bytes& e, const s
     Gfx& g = gfx();
     card();
     float x = layout::cardX + 8, r = layout::cardX + layout::cardW - 8;
-    float sw = g.text(sub, r, 44, 0.46f, color::inkSoft, Right, 90);
+    float sw = g.text(sub, r, 44, 0.44f, color::inkSoft, Right, 160);
     g.text(heading, x, 40, 0.62f, color::ink, Left, layout::cardW - 20 - sw);
     g.rect(x, 62, layout::cardW - 16, 1, color::stripe);
     int shown = 0;
@@ -309,7 +309,7 @@ public:
             if (filterId_ && (r.empty || r.id != filterId_)) continue;
             rows_.push_back(r);
         }
-        view_ = yw::applyQuery(rows_, q_);
+        view_ = sortRows(rows_, q_);
         lv_.count = static_cast<int>(view_.size());
         lv_.clamp();
     }
@@ -317,6 +317,7 @@ public:
     std::vector<yw::SortKey> keys() const {
         std::vector<yw::SortKey> k{yw::SortKey::SaveOrder, yw::SortKey::Name};
         if (isYoukai_) { k.push_back(yw::SortKey::Number); k.push_back(yw::SortKey::Level); }
+        if (isYoukai_ && !the().infoById.empty()) { k.push_back(kSortRank); k.push_back(kSortTribe); }
         if (findField(*spec_, "count")) k.push_back(yw::SortKey::Count);
         k.push_back(yw::SortKey::Id);
         return k;
@@ -485,7 +486,7 @@ public:
             g.text(filterId_ ? "まだ持っていません。X または「追加」で加えられます。" : "表示するものがありません。", 200, 64, 0.5f,
                    color::ink, Center, 370);
         }
-        std::string cond = std::string("並び: ") + yw::sortKeyLabel(q_.key) + (q_.descending ? "・逆順" : "") + "   " +
+        std::string cond = std::string("並び: ") + sortLabel(q_.key) + (q_.descending ? "・逆順" : "") + "   " +
                            std::to_string(lv_.count) + "件";
         if (!q_.text.empty()) cond += "   検索「" + q_.text + "」";
         if (multi_) cond = "複数選択中: " + std::to_string(marked_.size()) + "件 (A:選ぶ R:全部 START:一括編集)";
@@ -506,7 +507,12 @@ public:
                 g.text("タップ または A で、ここに追加", layout::cardX + layout::cardW / 2, 120, 0.46f, color::ink, Center, 250);
             } else {
                 yw::Bytes e = yw::readEntry(the().save.body, *spec_, r.saveIndex);
-                drawEntryCard(*spec_, e, r.name, r.number >= 0 ? "No." + std::to_string(r.number) : "");
+                std::string sub = r.number >= 0 ? "No." + std::to_string(r.number) : "";
+                if (isYoukai_) {
+                    std::string rt = rankTribeText(youkaiInfo(r));
+                    if (!rt.empty()) sub += (sub.empty() ? "" : "  ") + rt;
+                }
+                drawEntryCard(*spec_, e, r.name, sub);
                 if (marked_.count(r.saveIndex)) g.rect(layout::cardX + 2, layout::cardY + 2, 5, layout::cardH - 4, color::marked);
             }
         } else {
@@ -585,7 +591,7 @@ public:
             r.flagged = a.specs.befriended ? a.specs.befriended(a.save.body, e.index) : false;  // ともだち
             rows_.push_back(r);
         }
-        view_ = yw::applyQuery(rows_, q_);
+        view_ = sortRows(rows_, q_);
         lv_.count = static_cast<int>(view_.size());
         lv_.clamp();
     }
@@ -607,7 +613,9 @@ public:
         Button bSort{3, 188, 102, 46, "並べ替え"}, bSearch{109, 188, 102, 46, "検索"}, bMark{215, 188, 102, 46, "図鑑を変える"};
         if (d & KEY_B) { done = true; return; }
         if ((d & KEY_Y) || bSort.hit()) {
-            if (sortMenu(q_, {yw::SortKey::Number, yw::SortKey::Name, yw::SortKey::Count}, true, "ともだち", [this] { drawTop(); })) reload();
+            std::vector<yw::SortKey> keys{yw::SortKey::Number, yw::SortKey::Name, yw::SortKey::Count};
+            if (!the().infoById.empty()) { keys.push_back(kSortRank); keys.push_back(kSortTribe); }
+            if (sortMenu(q_, keys, true, "ともだち", [this] { drawTop(); })) reload();
             return;
         }
         if ((d & KEY_X) || bSearch.hit()) {
@@ -651,7 +659,7 @@ public:
         for (auto& r : rows_) { seen += r.value || r.flagged; friends += r.flagged; }
         g.headerBar("妖怪大辞典", "ともだち " + std::to_string(friends) + " / 見た " + std::to_string(seen));
         lv_.draw();
-        std::string cond = std::string("並び: ") + yw::sortKeyLabel(q_.key) + (q_.descending ? "・逆順" : "") + "   " +
+        std::string cond = std::string("並び: ") + sortLabel(q_.key) + (q_.descending ? "・逆順" : "") + "   " +
                            std::to_string(lv_.count) + "件";
         if (!q_.text.empty()) cond += "   検索「" + q_.text + "」";
         statusLine(cond);
@@ -671,6 +679,7 @@ public:
             g.text(n, x, 42, 0.48f, color::inkSoft);
             if (r.flagged) g.circle(rx - 8, 50, 8, color::gold);
             else if (r.value) g.circle(rx - 8, 50, 6, color::inkSoft);
+            g.text(rankTribeText(youkaiInfo(r)), rx - 22, 42, 0.46f, color::inkSoft, Right, 170);
             g.text(r.value || r.flagged ? r.name : "？？？", cx, 66, 0.75f, color::ink, Center, layout::cardW - 20);
             g.rect(x, 100, layout::cardW - 20, 1, color::stripe);
             g.text("図鑑", x, 108, 0.46f, color::inkSoft);

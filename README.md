@@ -53,7 +53,9 @@ Yo-kai Editor 3 の解析 (`docs/spec_yw3_tabs.md`) に合わせています。�
 
 すべての一覧で使える機能:
 
-- **並べ替え** (Y): セーブの順、図鑑番号、名前 (五十音)、ID、個数、レベル。それぞれ逆順にもできます。
+- **並べ替え** (Y): セーブの順、図鑑番号、名前 (五十音)、ID、個数、レベル、**ランク** (S → E)、**種族** (イサマシ族 → … の図鑑の並び)。それぞれ逆順にもできます。
+  - ランク・種族は妖怪の一覧・妖怪大辞典・妖怪を選ぶ画面で使えます (妖怪ウォッチ2・3)。下画面の枠にも「ランク S・イサマシ族」の形で出します。
+  - ランク・種族の表 (`3ds/romfs/data/<ゲーム>/youkai_info.tsv`) は `tools/make_youkai_info.py` で、公開のデータ ([Emerick2/yo-kai-API](https://github.com/Emerick2/yo-kai-API)、[jimmyhillis/yokai-watch](https://github.com/jimmyhillis/yokai-watch)) から作りました。ボスや一部の特別な妖怪 (2 は 10 体、3 は 40 体) は分からないので、並べると最後に来ます。
 - **検索** (X): 名前の一部で探せます。ひらがなとカタカナ、全角と半角は区別しません。
 - **空きを隠す、目印で絞り込む**
 - 種類を選ぶ画面 (妖怪・アイテムの選択) でも、同じ並べ替えと検索が使えます。
@@ -145,6 +147,9 @@ Editor 2 にあったツール (一覧で L を押します):
 - アイコンとタイトル (`3ds/assets/icon.smdh`) は `tools/make_smdh.py` で作ったものを使います。
   日本語のタイトルをコマンドラインで渡すと、Windows では文字化けすることがあるためです。
   アイコンとバナーの絵 (`3ds/assets/icon.png`、`banner.png`) は、`3ds/assets/src/icon_source.png` から `tools/make_assets.py` で作ります。
+- HOME メニューでアプリを選んだときに鳴る曲 (`3ds/assets/banner.wav`、約 2.9 秒) は、このアプリのために作った曲で、`tools/make_banner_sound.py` で作ります。
+- タイトル画面の題字 (`3ds/romfs/gfx/title.t3x`) は、フォント Mochiy Pop One で `tools/make_title_logo.py` が描いた絵 (`3ds/assets/title_logo.png`) を
+  `tex3ds -f rgba8 -z auto -o 3ds/romfs/gfx/title.t3x 3ds/assets/title_logo.png` で変換したものです。アプリには絵だけを入れ、フォントのファイルは入れていません。
 
 ### 動くバナー (HOME メニューでアプリを選んだときの上画面)
 
@@ -199,6 +204,8 @@ docs/   セーブの仕様 (Yo-kai Editor 2 の解析と実セーブでの確認
 
 - 作者: WVYYYVW
 - 元にしたエディタ: Yo-kai Editor / Yo-kai Editor 2 / Yo-kai Editor 3 / Yo-kai Editor B2 / Yo-kai Editor Getto (togenyan)
+- 題字のフォント: [Mochiy Pop One](https://github.com/fontdasu/Mochiypop) (Copyright 2020 The Mochiypop Project Authors、SIL Open Font License 1.1。ライセンス文は `3ds/assets/fonts/OFL.txt`)
+- 妖怪のランク・種族のデータ: [Emerick2/yo-kai-API](https://github.com/Emerick2/yo-kai-API)、[jimmyhillis/yokai-watch](https://github.com/jimmyhillis/yokai-watch)
 
 ## 参考
 

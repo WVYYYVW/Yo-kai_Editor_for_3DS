@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <dirent.h>
 #include <fstream>
 #include <sstream>
@@ -44,6 +46,73 @@ static bool loadGameData(GameData& d, yw::Game g, const std::string& lang) {
     return d.load([&](const std::string& name) { return readRomfs(dir + name + "." + lang + ".tsv"); });
 }
 
+// ---- 妖怪のランク・種族 ---------------------------------------------------------------
+
+static void loadYoukaiInfo(App& a) {
+    a.infoById.clear();
+    a.infoByNumber.clear();
+    const char* dir = a.save.body.game == yw::Game::YW2 ? "romfs:/data/yw2/" : a.save.body.game == yw::Game::YW3 ? "romfs:/data/yw3/" : nullptr;
+    if (!dir) return;
+    std::istringstream in(readRomfs(std::string(dir) + "youkai_info.tsv"));
+    std::string line;
+    static const char kRanks[] = "SABCDE";
+    while (std::getline(in, line)) {          // "妖怪 ID<TAB>ランク<TAB>種族の番号"
+        size_t t1 = line.find('\t');
+        size_t t2 = t1 == std::string::npos ? t1 : line.find('\t', t1 + 1);
+        if (t2 == std::string::npos) continue;
+        uint32_t id = static_cast<uint32_t>(std::strtoul(line.c_str(), nullptr, 10));
+        YoukaiInfo i;
+        if (t2 == t1 + 2)
+            if (const char* p = std::strchr(kRanks, line[t1 + 1])) i.rank = static_cast<int>(p - kRanks) + 1;
+        i.tribe = std::atoi(line.c_str() + t2 + 1);
+        a.infoById[id] = i;
+        if (const yw::DataEntry* e = a.data.youkai.byId(id))
+            if (e->index >= 0) a.infoByNumber.emplace(e->index, i);
+    }
+}
+
+YoukaiInfo youkaiInfo(const yw::ListRow& r) {
+    const App& a = the();
+    if (r.id) {
+        auto it = a.infoById.find(r.id);
+        return it != a.infoById.end() ? it->second : YoukaiInfo{};
+    }
+    auto it = a.infoByNumber.find(r.number);
+    return it != a.infoByNumber.end() ? it->second : YoukaiInfo{};
+}
+
+std::string rankTribeText(const YoukaiInfo& i) {
+    static const char* const kTribes[] = {"", "イサマシ族", "フシギ族", "ゴーケツ族", "プリチー族", "ポカポカ族", "ブキミー族",
+                                          "ウスラカゲ族", "ニョロロン族", "怪魔", "エンマ族", "ボス"};
+    std::string s;
+    if (i.rank >= 1 && i.rank <= 6) s = std::string("ランク ") + "SABCDE"[i.rank - 1];
+    if (i.tribe >= 1 && i.tribe <= 11) s += (s.empty() ? "" : "・") + std::string(kTribes[i.tribe]);
+    return s;
+}
+
+std::vector<int> sortRows(const std::vector<yw::ListRow>& rows, const yw::ListQuery& q) {
+    bool extra = q.key == kSortRank || q.key == kSortTribe;
+    if (!extra) return yw::applyQuery(rows, q);
+    // まず図鑑番号の順に並べ、そのあとランク・種族で並べ直す (同じランク・種族の中は図鑑番号の順になる)
+    yw::ListQuery base = q;
+    base.key = yw::SortKey::Number;
+    base.descending = false;
+    std::vector<int> v = yw::applyQuery(rows, base);
+    std::vector<int> val(rows.size(), 0);
+    for (int i : v) {
+        YoukaiInfo inf = youkaiInfo(rows[i]);
+        val[i] = q.key == kSortRank ? inf.rank : inf.tribe;
+    }
+    std::stable_sort(v.begin(), v.end(), [&](int a, int b) {
+        if (rows[a].empty != rows[b].empty) return !rows[a].empty;     // 空きの枠は最後
+        int x = val[a], y = val[b];
+        if ((x == 0) != (y == 0)) return y == 0;                     // 分からないものも最後
+        if (x == y) return false;
+        return q.descending ? x > y : x < y;
+    });
+    return v;
+}
+
 bool App::openSlot(int slotNo, std::string& err) {
     // 開くだけではバックアップしない (開くたびに増えすぎるため)。セーブに書き込む直前にだけ取る (SaveStore::writeFiles)
     lastBackup.clear();
@@ -73,6 +142,7 @@ bool App::openSlot(int slotNo, std::string& err) {
     if (save.body.game == yw::Game::YW3) yw::setupYw3Specs(save.body, data, specs);
     else if (save.body.game == yw::Game::YWB) yw::setupYwbSpecs(save.body, data, specs);
     else yw::setupYw2Specs(save.body, data, specs);
+    loadYoukaiInfo(*this);
     return true;
 }
 
@@ -184,7 +254,8 @@ bool pickFromTable(const std::string& title, const yw::DataTable& table, uint32_
         rows.push_back(r);
     }
     yw::ListQuery q;
-    std::vector<int> view = yw::applyQuery(rows, q);
+    std::vector<int> view = sortRows(rows, q);
+    const bool youkaiTable = &table == &the().data.youkai && !the().infoById.empty();
     // 上画面に一覧、下画面に選んでいるもの・決定・検索・並べ替え
     ListView lv;
     placeOnTop(lv);
@@ -216,7 +287,7 @@ bool pickFromTable(const std::string& title, const yw::DataTable& table, uint32_
             g.panel(8, 44, 384, 60);
             g.text("見つかりません", 200, 64, 0.5f, color::ink, Center, 370);
         }
-        std::string cond = std::string("並び: ") + yw::sortKeyLabel(q.key) + (q.descending ? "・逆順" : "");
+        std::string cond = std::string("並び: ") + sortLabel(q.key) + (q.descending ? "・逆順" : "");
         if (!q.text.empty()) cond += "   検索「" + q.text + "」";
         statusLine(cond);
         g.footerHint("A:決定 B:やめる X:名前で探す Y:並べ替え L/R:ページ", true);
@@ -235,9 +306,13 @@ bool pickFromTable(const std::string& title, const yw::DataTable& table, uint32_
         bool search = (d & KEY_X) || bSearch.hit(), sort = (d & KEY_Y) || bSort.hit();
         if (search || sort) {
             if (search) inputText("名前の一部", q.text, 20);
-            else sortMenu(q, {yw::SortKey::SaveOrder, yw::SortKey::Number, yw::SortKey::Name, yw::SortKey::Id}, false, "",
-                          drawTopScreen);
-            view = yw::applyQuery(rows, q);
+            else {
+                std::vector<yw::SortKey> keys{yw::SortKey::SaveOrder, yw::SortKey::Number, yw::SortKey::Name};
+                if (youkaiTable) { keys.push_back(kSortRank); keys.push_back(kSortTribe); }
+                keys.push_back(yw::SortKey::Id);
+                sortMenu(q, keys, false, "", drawTopScreen);
+            }
+            view = sortRows(rows, q);
             lv.count = static_cast<int>(view.size());
             lv.cursor = 0;
             lv.clamp();
@@ -259,6 +334,10 @@ bool pickFromTable(const std::string& title, const yw::DataTable& table, uint32_
             if (r.number >= 0) std::snprintf(info, sizeof info, "No.%03d   ID %u", r.number, static_cast<unsigned>(r.id));
             else std::snprintf(info, sizeof info, "ID %u", static_cast<unsigned>(r.id));
             if (r.saveIndex >= 0) g.text(info, cx, 104, 0.46f, color::inkSoft, Center, layout::cardW - 16);
+            if (youkaiTable && r.saveIndex >= 0) {
+                std::string rt = rankTribeText(youkaiInfo(r));
+                if (!rt.empty()) g.text(rt, cx, 124, 0.5f, color::ink, Center, layout::cardW - 16);
+            }
             g.text("タップ または A で決定", cx, 150, 0.44f, color::inkSoft, Center, layout::cardW - 16);
         }
         pages.draw();
@@ -439,10 +518,13 @@ public:
     void drawTop() override {
         Gfx& g = gfx();
         g.background(true);
-        g.headerBar("妖怪ウォッチ セーブエディタ", "v1.3.0");
-        g.text("妖怪ウォッチ", 200, 40, 1.0f, color::ink, Center);
-        g.text("セーブエディタ", 200, 78, 1.0f, color::header, Center);
-        g.text("by WVYYYVW", 200, 116, 0.46f, color::inkSoft, Center);
+        g.headerBar("妖怪ウォッチ セーブエディタ", "v1.4.0");
+        // 題字 (Mochiy Pop One で作った絵。無ければ内蔵フォントの文字)
+        if (!g.titleLogo(200, 30)) {
+            g.text("妖怪ウォッチ", 200, 40, 1.0f, color::ink, Center);
+            g.text("セーブエディタ", 200, 78, 1.0f, color::header, Center);
+        }
+        g.text("by WVYYYVW", 200, 125, 0.44f, color::inkSoft, Center);
         // 選んでいるゲーム
         g.panel(16, 140, 368, 74);
         if (lv.count) {

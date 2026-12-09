@@ -418,6 +418,12 @@ bool inputNumber(const std::string& hint, long long& value, long long min, long 
     return true;
 }
 
+const char* sortLabel(yw::SortKey k) {
+    if (k == kSortRank) return "ランク順";
+    if (k == kSortTribe) return "種族順";
+    return yw::sortKeyLabel(k);
+}
+
 bool sortMenu(yw::ListQuery& q, const std::vector<yw::SortKey>& keys, bool hasFlag, const std::string& flagLabel,
               DrawFn drawTop) {
     yw::ListQuery work = q;
@@ -427,7 +433,7 @@ bool sortMenu(yw::ListQuery& q, const std::vector<yw::SortKey>& keys, bool hasFl
     int t = 0;
     while (frame()) {
         std::vector<std::pair<std::string, std::string>> rows;
-        rows.push_back({"並べ方", yw::sortKeyLabel(work.key)});
+        rows.push_back({"並べ方", sortLabel(work.key)});
         rows.push_back({"向き", work.descending ? "大きい順・逆順" : "小さい順・正順"});
         rows.push_back({"名前で探す", work.text.empty() ? "(なし)" : work.text});
         rows.push_back({"空きの枠", work.hideEmpty ? "隠す" : "表示する"});

@@ -19,14 +19,23 @@ bool Gfx::init() {
     top_ = C2D_CreateScreenTarget(GFX_TOP, GFX_LEFT);
     bottom_ = C2D_CreateScreenTarget(GFX_BOTTOM, GFX_LEFT);
     buf_ = C2D_TextBufNew(8192);
+    logo_ = C2D_SpriteSheetLoad("romfs:/gfx/title.t3x");   // 無くても動く (文字で出す)
     return top_ && bottom_ && buf_;
 }
 
 void Gfx::exit() {
     if (buf_) C2D_TextBufDelete(buf_);
+    if (logo_) C2D_SpriteSheetFree(logo_);
     C2D_Fini();
     C3D_Fini();
     gfxExit();
+}
+
+bool Gfx::titleLogo(float cx, float y) {
+    if (!logo_) return false;
+    C2D_Image img = C2D_SpriteSheetGetImage(logo_, 0);
+    C2D_DrawImageAt(img, cx - img.subtex->width / 2.0f, y, 0.5f);
+    return true;
 }
 
 void Gfx::beginFrame() {

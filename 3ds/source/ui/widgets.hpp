@@ -108,6 +108,10 @@ int choose(const std::string& title, const std::vector<std::string>& options, in
 // ソフトウェアキーボード。キャンセルなら false
 bool inputText(const std::string& hint, std::string& value, int maxChars, bool multiline = false);
 bool inputNumber(const std::string& hint, long long& value, long long min, long long max);
+// 3DS 側だけで足した並べ方 (core の SortKey の後ろの番号を使う。並べ替えは app::sortRows が行う)
+constexpr yw::SortKey kSortRank = static_cast<yw::SortKey>(100);    // ランク順 (S → E)
+constexpr yw::SortKey kSortTribe = static_cast<yw::SortKey>(101);   // 種族順 (図鑑の並び)
+const char* sortLabel(yw::SortKey k);
 // 並べ替え・絞り込みの設定画面
 bool sortMenu(yw::ListQuery& q, const std::vector<yw::SortKey>& keys, bool hasFlag, const std::string& flagLabel,
               DrawFn drawTop = nullptr);
