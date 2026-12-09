@@ -101,7 +101,24 @@ Editor 2 にあったツール (一覧で L を押します):
 
 - アイコンとタイトル (`3ds/assets/icon.smdh`) は `tools/make_smdh.py` で作ったものを使います。
   日本語のタイトルをコマンドラインで渡すと、Windows では文字化けすることがあるためです。
-  アイコンの絵 (`3ds/assets/icon.png`、`banner.png`) は `tools/make_assets.py` で作ります。ゲームの絵は使っていません。
+  アイコンとバナーの絵 (`3ds/assets/icon.png`、`banner.png`) は、`3ds/assets/src/icon_source.png` から `tools/make_assets.py` で作ります。
+
+### 動くバナー (HOME メニューでアプリを選んだときの上画面)
+
+`3ds/assets/banner.cgfx` があれば、`make` は静止画の代わりにそれを使います。
+キャラクターがふわふわ揺れ、題名が脈打ち、星がきらめく 3D バナーです (2.4 秒で 1 周)。
+動きは板ごとの位置・回転・大きさだけにしてあります。骨で変形させる動きは、実機の HOME メニューが固まることがあるためです。
+
+1. glTF を作る: `python tools/make_banner3d.py 3ds/assets` → `3ds/assets/banner3d/banner.gltf`
+   (`--preview out.gif` を付けると、動きの目安の GIF も作ります)
+2. [pycgfx](https://github.com/skyfloogle/pycgfx) (MIT) で CGFX に変換する:
+   ```sh
+   pip install gltflib pillow
+   git clone https://github.com/skyfloogle/pycgfx
+   python pycgfx/main.py 3ds/assets/banner3d/banner.gltf 3ds/assets/banner.cgfx
+   ```
+   512KB を超えると 3DS では使えません (超えると警告が出ます)。
+3. `make` で CIA を作り直す。動かない・HOME メニューが固まる場合は `banner.cgfx` を消すと静止画に戻ります。
 - `3ds/romfs/data/yw2/*.tsv` は Yo-kai Editor 2 の XML から `tools/convert_data.py` で作ります。
 - `3ds/romfs/data/sjis.bin` は `tools/make_sjis.py` で作ります。日本語版のニックネームは Shift_JIS で入っているためです。
 

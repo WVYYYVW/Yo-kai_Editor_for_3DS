@@ -106,7 +106,7 @@ public:
                 Gfx& g = gfx();
                 g.rect(x, y, w, h - 1, sel ? color::select : color::cream);
                 bool danger = a.find("削除") != std::string::npos;
-                g.text(a, x + w / 2, y + 3, 0.5f, danger ? color::danger : color::ink, Center, w - 10);
+                g.text(a, x + w / 2, midY(y, h, sz::row), sz::row, danger ? color::danger : color::ink, Center, w - 10);
             }
         };
     }
@@ -260,7 +260,7 @@ public:
         : spec_(spec), isYoukai_(isYoukai), filterId_(filterId), title_(std::move(title)) {
         if (title_.empty()) title_ = spec_->name;
         q_.hideEmpty = true;
-        lv_.y = 32; lv_.h = 154;
+        lv_.y = 32; lv_.h = 5 * sz::rowH;
         lv_.drawRow = [this](int k, float x, float y, float w, float h, bool sel) {
             const yw::ListRow& r = rows_[view_[k]];
             Gfx& g = gfx();
@@ -269,13 +269,13 @@ public:
             if (mk) g.rect(x, y, 5, h - 1, color::marked);
             char left[16] = "";
             if (r.number >= 0) std::snprintf(left, sizeof left, "%03d", r.number);
-            g.text(left, x + 8, y + 3, 0.42f, color::inkSoft);
-            g.text(r.name, x + 40, y + 3, 0.48f, r.empty ? color::inkSoft : color::ink, Left, w - 110);
+            g.text(left, x + 8, midY(y, h, sz::rowSub), sz::rowSub, color::inkSoft);
+            g.text(r.name, x + 46, midY(y, h, sz::row), sz::row, r.empty ? color::inkSoft : color::ink, Left, w - 120);
             char right[24] = "";
             if (r.empty) right[0] = 0;
             else if (isYoukai_) std::snprintf(right, sizeof right, "Lv.%lld", r.level);
             else if (findField(*spec_, "count")) std::snprintf(right, sizeof right, "×%lld", r.count);
-            g.text(right, x + w - 6, y + 3, 0.45f, color::ink, Right);
+            g.text(right, x + w - 6, midY(y, h, sz::rowSub), sz::rowSub, color::ink, Right);
         };
         reload();
     }
@@ -367,8 +367,8 @@ public:
         bool picked = lv_.update();
         Input& in = input();
         u32 d = in.down;
-        Button bSort{4, 190, 76, 26, "並べ替え"}, bSearch{82, 190, 76, 26, "検索"},
-            bMulti{160, 190, 76, 26, multi_ ? "選択終了" : "複数選択"}, bAdd{238, 190, 78, 26, "追加"};
+        Button bSort{3, 188, 77, 46, "並べ替え"}, bSearch{82, 188, 77, 46, "検索"},
+            bMulti{161, 188, 77, 46, multi_ ? "選択終了" : "複数選択"}, bAdd{240, 188, 77, 46, "追加"};
         if (d & KEY_B) {
             if (multi_) { multi_ = false; marked_.clear(); return; }
             done = true;
@@ -447,10 +447,10 @@ public:
         g.background(false);
         g.headerBar(title_, std::to_string(lv_.count) + "件", false);
         lv_.draw();
-        Button{4, 190, 76, 26, "並べ替え"}.draw();
-        Button{82, 190, 76, 26, "検索"}.draw(!q_.text.empty());
-        Button{160, 190, 76, 26, multi_ ? "選択終了" : "複数選択"}.draw(multi_);
-        Button{238, 190, 78, 26, "追加"}.draw(false, color::gold);
+        Button{3, 188, 77, 46, "並べ替え"}.draw();
+        Button{82, 188, 77, 46, "検索"}.draw(!q_.text.empty());
+        Button{161, 188, 77, 46, multi_ ? "選択終了" : "複数選択"}.draw(multi_);
+        Button{240, 188, 77, 46, "追加"}.draw(false, color::gold);
     }
 
 private:
@@ -476,19 +476,19 @@ class Medallium : public Scene {
 public:
     Medallium() {
         q_.key = yw::SortKey::Number;
-        lv_.y = 32; lv_.h = 154;
+        lv_.y = 32; lv_.h = 5 * sz::rowH;
         lv_.drawRow = [this](int k, float x, float y, float w, float h, bool sel) {
             const yw::ListRow& r = rows_[view_[k]];
             Gfx& g = gfx();
             g.rect(x, y, w, h - 1, sel ? color::select : (k % 2 ? color::paper : color::cream));
             char n[8];
             std::snprintf(n, sizeof n, "%03d", r.number);
-            g.text(n, x + 6, y + 3, 0.42f, color::inkSoft);
+            g.text(n, x + 6, midY(y, h, sz::rowSub), sz::rowSub, color::inkSoft);
             // 見た: 小さな丸、ともだち: 金の丸
-            if (r.flagged) g.circle(x + 44, y + h / 2, 6, color::gold);
-            else if (r.value) g.circle(x + 44, y + h / 2, 4, color::inkSoft);
-            g.text(r.value || r.flagged ? r.name : "？？？", x + 56, y + 3, 0.48f, color::ink, Left, w - 110);
-            if (r.count) g.text("×" + std::to_string(r.count), x + w - 6, y + 3, 0.45f, color::ink, Right);
+            if (r.flagged) g.circle(x + 50, y + h / 2, 7, color::gold);
+            else if (r.value) g.circle(x + 50, y + h / 2, 5, color::inkSoft);
+            g.text(r.value || r.flagged ? r.name : "？？？", x + 64, midY(y, h, sz::row), sz::row, color::ink, Left, w - 120);
+            if (r.count) g.text("×" + std::to_string(r.count), x + w - 6, midY(y, h, sz::rowSub), sz::rowSub, color::ink, Right);
         };
         reload();
     }
@@ -534,7 +534,7 @@ public:
         if (needReload_) { reload(); needReload_ = false; }
         bool picked = lv_.update();
         u32 d = input().down;
-        Button bSort{4, 190, 100, 26, "並べ替え"}, bSearch{110, 190, 100, 26, "検索"}, bMark{216, 190, 100, 26, "図鑑を変える"};
+        Button bSort{3, 188, 102, 46, "並べ替え"}, bSearch{109, 188, 102, 46, "検索"}, bMark{215, 188, 102, 46, "図鑑を変える"};
         if (d & KEY_B) { done = true; return; }
         if ((d & KEY_Y) || bSort.hit()) {
             if (sortMenu(q_, {yw::SortKey::Number, yw::SortKey::Name, yw::SortKey::Count}, true, "ともだち")) reload();
@@ -602,9 +602,9 @@ public:
         g.background(false);
         g.headerBar("図鑑", std::to_string(lv_.count) + "件", false);
         lv_.draw();
-        Button{4, 190, 100, 26, "並べ替え"}.draw();
-        Button{110, 190, 100, 26, "検索"}.draw(!q_.text.empty());
-        Button{216, 190, 100, 26, "図鑑を変える"}.draw();
+        Button{3, 188, 102, 46, "並べ替え"}.draw();
+        Button{109, 188, 102, 46, "検索"}.draw(!q_.text.empty());
+        Button{215, 188, 102, 46, "図鑑を変える"}.draw();
     }
 
 private:
@@ -634,7 +634,7 @@ public:
             if (i == static_cast<int>(rows_.size())) {
                 Gfx& g = gfx();
                 g.rect(x, y, w, h - 1, sel ? color::select : color::cream);
-                g.text("適用する", x + w / 2, y + 3, 0.5f, color::ink, Center, w - 10);
+                g.text("適用する", x + w / 2, midY(y, h, sz::row), sz::row, color::ink, Center, w - 10);
                 return;
             }
             auto& r = rows_[i];

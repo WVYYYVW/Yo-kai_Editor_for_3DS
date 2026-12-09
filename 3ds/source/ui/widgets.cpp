@@ -48,8 +48,8 @@ void Button::draw(bool focused, u32 fill) const {
     u32 f = !enabled ? color::stripe : focused ? color::select : fill;
     g.roundRect(x, y + 2, w, h, 8, color::inkSoft);                  // 影
     g.roundRect(x, y, w, h, 8, f, color::ink, 2);
-    float size = h < 24 ? 0.46f : 0.52f;
-    g.text(label, x + w / 2, y + h / 2 - size * 15, size, enabled ? color::ink : color::inkSoft, Center, w - 10);
+    float size = h < 28 ? 0.5f : sz::button;
+    g.text(label, x + w / 2, midY(y, h, size), size, enabled ? color::ink : color::inkSoft, Center, w - 10);
 }
 
 // ---- 一覧 ---------------------------------------------------------------------------
@@ -118,8 +118,8 @@ void fieldRow(float x, float y, float w, float h, const std::string& label, cons
     g.rect(x, y + h - 1, w, 1, color::stripe);
     if (marked) g.rect(x, y, 4, h - 1, color::marked);
     if (changed) g.rect(x + w - 4, y, 4, h - 1, color::changed);
-    float lw = g.text(label, x + 8, y + 3, 0.47f, color::inkSoft, Left, w * 0.5f);
-    g.text(value, x + w - 10, y + 3, 0.5f, changed ? color::changed : color::ink, Right, w - lw - 30);
+    float lw = g.text(label, x + 8, midY(y, h, sz::label), sz::label, color::inkSoft, Left, w * 0.5f);
+    g.text(value, x + w - 10, midY(y, h, sz::row), sz::row, changed ? color::changed : color::ink, Right, w - lw - 30);
 }
 
 // ---- ダイアログ ------------------------------------------------------------------------
@@ -141,7 +141,9 @@ std::vector<std::string> wrap(const std::string& s, float w, float size) {
     return lines;
 }
 
-static void dialogFrame(const std::string& title, const std::vector<std::string>& lines, DrawFn drawTop,
+static constexpr int kDialogLines = 6;     // ダイアログに一度に出す行数
+
+static void dialogFrame(const std::string& title, const std::vector<std::string>& lines, int scroll, DrawFn drawTop,
                         const std::vector<Button>& buttons, int focus, bool dangerous) {
     Gfx& g = gfx();
     g.beginFrame();
@@ -152,29 +154,42 @@ static void dialogFrame(const std::string& title, const std::vector<std::string>
     g.bottom();
     g.background(false);
     g.rect(0, 0, BOTTOM_W, SCREEN_H, color::shade);
-    g.roundRect(10, 14, 300, 212, 10, color::paper, color::ink, 3);
-    g.rect(13, 17, 294, 26, dangerous ? color::danger : color::header);
-    g.text(title, 160, 21, 0.55f, color::white, Center, 280);
-    float y = 50;
-    for (auto& l : lines) { g.text(l, 22, y, 0.5f, color::ink, Left, 276); y += 17; }
+    g.roundRect(6, 6, 308, 228, 10, color::paper, color::ink, 3);
+    g.rect(9, 9, 302, 28, dangerous ? color::danger : color::header);
+    g.text(title, 160, midY(9, 28, 0.6f), 0.6f, color::white, Center, 290);
+    float y = 44;
+    for (int i = 0; i < kDialogLines && scroll + i < static_cast<int>(lines.size()); ++i) {
+        g.text(lines[scroll + i], 18, y, sz::body, color::ink, Left, 284);
+        y += sz::bodyLine;
+    }
+    if (scroll > 0) g.text("▲", 304, 40, 0.5f, color::inkSoft, Right);
+    if (scroll + kDialogLines < static_cast<int>(lines.size())) g.text("▼", 304, 160, 0.5f, color::inkSoft, Right);
     for (size_t i = 0; i < buttons.size(); ++i) buttons[i].draw(static_cast<int>(i) == focus);
     g.endFrame();
 }
 
+// ↑↓ で本文を動かす
+static void scrollLines(int& scroll, size_t n) {
+    int maxScroll = std::max(0, static_cast<int>(n) - kDialogLines);
+    if (input().repeat & KEY_DOWN) scroll = std::min(scroll + 1, maxScroll);
+    if (input().repeat & KEY_UP) scroll = std::max(scroll - 1, 0);
+}
+
 void message(const std::string& title, const std::string& body, DrawFn drawTop) {
-    auto lines = wrap(body, 276, 0.5f);
-    if (lines.size() > 8) lines.resize(8);
-    std::vector<Button> b{{110, 186, 100, 30, "OK"}};
+    auto lines = wrap(body, 284, sz::body);
+    int scroll = 0;
+    std::vector<Button> b{{100, 184, 120, 40, "OK"}};
     while (frame()) {
         if ((input().down & (KEY_A | KEY_B)) || b[0].hit()) return;
-        dialogFrame(title, lines, drawTop, b, 0, false);
+        scrollLines(scroll, lines.size());
+        dialogFrame(title, lines, scroll, drawTop, b, 0, false);
     }
 }
 
 bool confirm(const std::string& title, const std::string& body, DrawFn drawTop, bool dangerous) {
-    auto lines = wrap(body, 276, 0.5f);
-    if (lines.size() > 8) lines.resize(8);
-    std::vector<Button> b{{30, 186, 120, 30, "はい (A)"}, {170, 186, 120, 30, "いいえ (B)"}};
+    auto lines = wrap(body, 284, sz::body);
+    int scroll = 0;
+    std::vector<Button> b{{18, 184, 136, 40, "はい (A)"}, {166, 184, 136, 40, "いいえ (B)"}};
     int focus = 1;                                     // 誤操作を防ぐため「いいえ」を選んだ状態で始める
     while (frame()) {
         u32 d = input().down;
@@ -182,21 +197,22 @@ bool confirm(const std::string& title, const std::string& body, DrawFn drawTop, 
         if (b[0].hit()) return true;
         if (b[1].hit() || (d & KEY_B)) return false;
         if (d & KEY_A) return focus == 0;
-        dialogFrame(title, lines, drawTop, b, focus, dangerous);
+        scrollLines(scroll, lines.size());
+        dialogFrame(title, lines, scroll, drawTop, b, focus, dangerous);
     }
     return false;
 }
 
 int choose(const std::string& title, const std::vector<std::string>& options, int initial, DrawFn drawTop) {
     ListView lv;
-    lv.x = 14; lv.y = 46; lv.w = 292; lv.h = 176; lv.rowH = 22;
+    lv.x = 14; lv.y = 44; lv.w = 292; lv.h = 6 * sz::rowH;
     lv.count = static_cast<int>(options.size());
     lv.cursor = initial;
     lv.clamp();
     lv.drawRow = [&](int i, float x, float y, float w, float h, bool sel) {
         Gfx& g = gfx();
         g.rect(x, y, w, h - 1, sel ? color::select : (i % 2 ? color::paper : color::cream));
-        g.text(options[i], x + 8, y + 3, 0.5f, color::ink, Left, w - 16);
+        g.text(options[i], x + 8, midY(y, h, sz::row), sz::row, color::ink, Left, w - 16);
     };
     while (frame()) {
         bool picked = lv.update();
@@ -253,6 +269,8 @@ bool sortMenu(yw::ListQuery& q, const std::vector<yw::SortKey>& keys, bool hasFl
               DrawFn drawTop) {
     yw::ListQuery work = q;
     int row = 0;
+    int btn = 0;                                       // 一番下の行で選んでいるボタン (0: 決定, 1: 初期状態に戻す)
+    constexpr float top = 40, rh = 30;
     while (frame()) {
         std::vector<std::pair<std::string, std::string>> rows;
         rows.push_back({"並べ方", yw::sortKeyLabel(work.key)});
@@ -261,41 +279,50 @@ bool sortMenu(yw::ListQuery& q, const std::vector<yw::SortKey>& keys, bool hasFl
         rows.push_back({"空きの枠", work.hideEmpty ? "隠す" : "表示する"});
         if (hasFlag)
             rows.push_back({flagLabel, work.flaggedOnly > 0 ? "ありのみ" : work.flaggedOnly < 0 ? "なしのみ" : "すべて"});
-        rows.push_back({"決定", ""});
-        rows.push_back({"初期状態に戻す", ""});
-        int n = static_cast<int>(rows.size());
+        int nv = static_cast<int>(rows.size());
+        int n = nv + 1;                                // 最後の行はボタンの行
+        float by = top + nv * rh + 1;
+        Button okBtn{18, by, 136, 30, "決定"};
+        Button resetBtn{166, by, 136, 30, "初期状態に戻す"};
         u32 d = input().down;
         if (input().repeat & KEY_DOWN) row = (row + 1) % n;
         if (input().repeat & KEY_UP) row = (row + n - 1) % n;
         if (d & KEY_B) return false;
-        if (d & KEY_START) { q = work; return true; }
-        int tappedRow = -1;
-        for (int i = 0; i < n; ++i)
-            if (input().tapped(14, 42 + i * 22, 292, 20)) tappedRow = i;
-        if (tappedRow >= 0) row = tappedRow;
-        bool act = (d & KEY_A) || tappedRow >= 0;
+        if ((d & KEY_START) || okBtn.hit()) { q = work; return true; }
         bool left = input().repeat & KEY_LEFT, right = input().repeat & KEY_RIGHT;
-        std::string label = rows[row].first;
-        if (act || left || right) {
-            int dir = left ? -1 : 1;
-            if (label == "並べ方") {
-                auto it = std::find(keys.begin(), keys.end(), work.key);
-                int k = it == keys.end() ? 0 : static_cast<int>(it - keys.begin());
-                k = (k + dir + static_cast<int>(keys.size())) % static_cast<int>(keys.size());
-                work.key = keys[k];
-            } else if (label == "向き") {
-                work.descending = !work.descending;
-            } else if (label == "名前で探す" && act) {
-                inputText("名前の一部 (ひらがな・カタカナどちらでも)", work.text, 20);
-            } else if (label == "空きの枠") {
-                work.hideEmpty = !work.hideEmpty;
-            } else if (label == flagLabel && hasFlag) {
-                work.flaggedOnly = ((work.flaggedOnly + 1 + dir) % 3 + 3) % 3 - 1;
-            } else if (label == "決定" && act) {
-                q = work;
-                return true;
-            } else if (label == "初期状態に戻す" && act) {
+        if (resetBtn.hit()) {
+            work = yw::ListQuery{};
+            row = nv;
+            btn = 1;
+        } else if (row == nv) {
+            if (left || right) btn ^= 1;
+            if (d & KEY_A) {
+                if (btn == 0) { q = work; return true; }
                 work = yw::ListQuery{};
+            }
+        } else {
+            int tappedRow = -1;
+            for (int i = 0; i < nv; ++i)
+                if (input().tapped(14, top + i * rh, 292, rh - 3)) tappedRow = i;
+            if (tappedRow >= 0) row = tappedRow;
+            bool act = (d & KEY_A) || tappedRow >= 0;
+            std::string label = rows[row].first;
+            if (act || left || right) {
+                int dir = left ? -1 : 1;
+                if (label == "並べ方") {
+                    auto it = std::find(keys.begin(), keys.end(), work.key);
+                    int k = it == keys.end() ? 0 : static_cast<int>(it - keys.begin());
+                    k = (k + dir + static_cast<int>(keys.size())) % static_cast<int>(keys.size());
+                    work.key = keys[k];
+                } else if (label == "向き") {
+                    work.descending = !work.descending;
+                } else if (label == "名前で探す" && act) {
+                    inputText("名前の一部 (ひらがな・カタカナどちらでも)", work.text, 20);
+                } else if (label == "空きの枠") {
+                    work.hideEmpty = !work.hideEmpty;
+                } else if (label == flagLabel && hasFlag) {
+                    work.flaggedOnly = ((work.flaggedOnly + 1 + dir) % 3 + 3) % 3 - 1;
+                }
             }
         }
         Gfx& g = gfx();
@@ -306,20 +333,18 @@ bool sortMenu(yw::ListQuery& q, const std::vector<yw::SortKey>& keys, bool hasFl
         g.rect(0, 0, TOP_W, SCREEN_H, color::shade);
         g.bottom();
         g.background(false);
-        g.roundRect(8, 4, 304, 214, 10, color::paper, color::ink, 3);
-        g.rect(11, 7, 298, 28, color::header);
-        g.text("並べ替え・絞り込み", 160, 11, 0.55f, color::white, Center, 280);
-        for (int i = 0; i < n; ++i) {
-            float y = 42 + i * 22;
-            bool sel = i == row;
-            if (rows[i].second.empty()) {
-                Button{60, y, 200, 20, rows[i].first}.draw(sel);
-            } else {
-                g.roundRect(14, y, 292, 20, 6, sel ? color::select : color::cream, color::ink, 1);
-                float lw = g.text(rows[i].first, 22, y + 2, 0.48f, color::inkSoft, Left, 120);
-                g.text("◀ " + rows[i].second + " ▶", 298, y + 2, 0.48f, color::ink, Right, 292 - lw - 20);
-            }
+        g.roundRect(6, 4, 308, 214, 10, color::paper, color::ink, 3);
+        g.rect(9, 7, 302, 28, color::header);
+        g.text("並べ替え・絞り込み", 160, midY(7, 28, 0.6f), 0.6f, color::white, Center, 290);
+        for (int i = 0; i < nv; ++i) {
+            float y = top + i * rh;
+            float h = rh - 3;
+            g.roundRect(14, y, 292, h, 6, i == row ? color::select : color::cream, color::ink, 1);
+            float lw = g.text(rows[i].first, 22, midY(y, h, sz::label), sz::label, color::inkSoft, Left, 120);
+            g.text("◀ " + rows[i].second + " ▶", 298, midY(y, h, sz::row), sz::row, color::ink, Right, 292 - lw - 20);
         }
+        okBtn.draw(row == nv && btn == 0, color::gold);
+        resetBtn.draw(row == nv && btn == 1);
         g.footerHint("↑↓:選ぶ ←→/A:変える START:決定 B:やめる", false);
         g.endFrame();
     }
@@ -327,9 +352,9 @@ bool sortMenu(yw::ListQuery& q, const std::vector<yw::SortKey>& keys, bool hasFl
 }
 
 void helpText(const std::string& title, const std::string& body) {
-    auto lines = wrap(body, 370, 0.48f);
+    auto lines = wrap(body, 370, sz::body);
     int scroll = 0;
-    int vis = 11;
+    int vis = 9;
     while (frame()) {
         u32 d = input().down;
         if (d & (KEY_A | KEY_B)) return;
@@ -344,7 +369,9 @@ void helpText(const std::string& title, const std::string& body) {
         g.headerBar(title);
         g.panel(8, 36, 384, 196);
         for (int i = 0; i < vis && scroll + i < static_cast<int>(lines.size()); ++i)
-            g.text(lines[scroll + i], 16, 44 + i * 17, 0.48f, color::ink);
+            g.text(lines[scroll + i], 16, 42 + i * sz::bodyLine, sz::body, color::ink);
+        if (scroll > 0) g.text("▲", 384, 38, 0.5f, color::inkSoft, Right);
+        if (scroll + vis < static_cast<int>(lines.size())) g.text("▼ (↓で続き)", 384, 214, 0.5f, color::inkSoft, Right);
         g.bottom();
         g.background(false);
         ok.draw(true);

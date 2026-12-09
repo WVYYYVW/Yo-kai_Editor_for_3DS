@@ -32,6 +32,8 @@ APP_VERSION      := 1.0.0
 ICON        := assets/icon.png
 SMDH        := assets/icon.smdh
 BANNER_IMG  := assets/banner.png
+# 動くバナー (tools/make_banner3d.py → pycgfx で作る)。あればこちらを使い、なければ静止画
+BANNER_CGFX := assets/banner.cgfx
 BANNER_SND  := assets/banner.wav
 RSF         := assets/app.rsf
 
@@ -78,7 +80,7 @@ $(BUILD):
 
 # makerom / bannertool は Windows ではふつうの exe なので、パスはこのフォルダからの相対で渡す
 cia: 3dsx
-	@$(BANNERTOOL) makebanner -i $(BANNER_IMG) -a $(BANNER_SND) -o $(BUILD)/banner.bnr
+	@$(BANNERTOOL) makebanner $(if $(wildcard $(BANNER_CGFX)),-ci $(BANNER_CGFX),-i $(BANNER_IMG)) -a $(BANNER_SND) -o $(BUILD)/banner.bnr
 	@$(MAKEROM) -f cia -o $(TARGET).cia -elf $(TARGET).elf -rsf $(RSF) -target t -exefslogo \
 		-icon $(SMDH) -banner $(BUILD)/banner.bnr \
 		-DAPP_TITLE=YokaiEditor -DAPP_PRODUCT_CODE=$(APP_PRODUCT_CODE) -DAPP_UNIQUE_ID=$(APP_UNIQUE_ID) \

@@ -35,6 +35,21 @@ constexpr u32 stripe = rgba(0xF7, 0xE6, 0xC4);      // 一覧の縞
 
 enum Align { Left = 0, Center = 1, Right = 2 };
 
+// 文字と行の大きさ。LL でない 3DS (画面が小さい) でも読みやすく、指で押しやすい大きさにしてある
+namespace sz {
+constexpr float rowH = 30;        // 一覧の 1 行の高さ
+constexpr float row = 0.58f;      // 一覧の行の文字
+constexpr float rowSub = 0.5f;    // 一覧の行の番号・右側の数字
+constexpr float label = 0.52f;    // 項目名
+constexpr float button = 0.6f;    // ボタンの文字
+constexpr float body = 0.56f;     // ダイアログ・説明の本文
+constexpr float bodyLine = 21;    // 本文の行の間隔
+constexpr float hint = 0.5f;      // 画面下の操作の案内
+}  // namespace sz
+
+// 高さ h の枠の中で、大きさ size の文字を縦の真ん中に置くときの y (内蔵フォントの 1 行は size × 30 ピクセル)
+inline float midY(float y, float h, float size) { return y + (h - size * 30.0f) / 2.0f; }
+
 class Gfx {
 public:
     bool init();

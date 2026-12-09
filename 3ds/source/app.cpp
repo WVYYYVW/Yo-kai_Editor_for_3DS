@@ -177,9 +177,9 @@ bool pickFromTable(const std::string& title, const yw::DataTable& table, uint32_
         if (r.number >= 0) {
             char n[8];
             std::snprintf(n, sizeof n, "%03d", r.number);
-            g.text(n, x + 6, y + 3, 0.45f, color::inkSoft);
+            g.text(n, x + 6, midY(y, h, sz::rowSub), sz::rowSub, color::inkSoft);
         }
-        g.text(r.name, x + 40, y + 3, 0.5f, r.id == id ? color::changed : color::ink, Left, w - 48);
+        g.text(r.name, x + 46, midY(y, h, sz::row), sz::row, r.id == id ? color::changed : color::ink, Left, w - 54);
     };
     while (frame()) {
         bool picked = lv.update();
@@ -235,16 +235,16 @@ public:
         std::string log;
         the().titles = the().store.scan(log);
         lv.count = static_cast<int>(the().titles.size());
-        lv.y = 36; lv.h = 160; lv.rowH = 40;
+        lv.y = 34; lv.h = 3 * 58; lv.rowH = 58;
         lv.drawRow = [](int i, float x, float y, float w, float h, bool sel) {
             const GameTitle& t = the().titles[i];
             Gfx& g = gfx();
             g.roundRect(x + 4, y + 2, w - 8, h - 4, 8, sel ? color::select : color::paper, color::ink, 2);
-            g.text(t.name, x + 14, y + 6, 0.52f, color::ink, Left, w - 30);
+            g.text(t.name, x + 14, y + 8, 0.62f, color::ink, Left, w - 30);
             char id[64];
             std::snprintf(id, sizeof id, "%016llX  スロット %d 個", static_cast<unsigned long long>(t.titleId),
                           static_cast<int>(t.slots.size()));
-            g.text(id, x + 14, y + 22, 0.4f, color::inkSoft);
+            g.text(id, x + 14, y + 32, 0.46f, color::inkSoft, Left, w - 30);
         };
     }
     void update() override {
@@ -385,8 +385,8 @@ public:
     Button buttonAt(int i) const {
         int col = i % 2, row = i / 2;
         int rows = (static_cast<int>(items.size()) + 1) / 2;
-        float h = std::min(34.0f, 180.0f / rows - 4);
-        return Button{12.0f + col * 152, 36.0f + row * (h + 4), 144, h, items[i].first};
+        float h = std::min(48.0f, 198.0f / rows - 6);
+        return Button{8.0f + col * 156, 36.0f + row * (h + 6), 148, h, items[i].first};
     }
     void drawTop() override {
         Gfx& g = gfx();
@@ -501,7 +501,7 @@ public:
         lv.drawRow = [this](int i, float x, float y, float w, float h, bool sel) {
             Gfx& g = gfx();
             g.rect(x, y, w, h - 1, sel ? color::select : (i % 2 ? color::paper : color::cream));
-            g.text(list[i].substr(list[i].rfind('/') + 1), x + 8, y + 3, 0.47f, color::ink, Left, w - 16);
+            g.text(list[i].substr(list[i].rfind('/') + 1), x + 8, midY(y, h, sz::label), sz::label, color::ink, Left, w - 16);
         };
     }
     void update() override {

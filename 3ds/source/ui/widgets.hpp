@@ -34,7 +34,7 @@ struct Button {
 // 縦の一覧。十字キー・L/R (ページ送り)・タッチ (スクロールとタップ) で動かす
 class ListView {
 public:
-    float x = 0, y = 32, w = BOTTOM_W, h = 186, rowH = 22;
+    float x = 0, y = 32, w = BOTTOM_W, h = 186, rowH = sz::rowH;
     int count = 0;
     int cursor = 0;
     int scroll = 0;
