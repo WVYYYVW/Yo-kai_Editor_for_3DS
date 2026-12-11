@@ -391,19 +391,23 @@ public:
         push(makeEntryEditor(spec_, {static_cast<uint32_t>(index)}, isYoukai_));
     }
 
-    // 選んでいる妖怪を複製する (中身はそのまま。番号・入手番号は新しくし、持ち物は外す)
+    // 選んでいる妖怪・魂を複製する (中身はそのまま。番号・入手番号は新しくし、持ち物・持たせている印は外す)
     void duplicateCurrent() {
         App& a = the();
         if (!lv_.count) return;
         const yw::ListRow& cur = rows_[view_[lv_.cursor]];
         if (cur.empty) { message("複製できません", "空きの枠は複製できません。", [this] { drawTop(); }); return; }
-        if (!confirm("妖怪を複製", cur.name + " を複製します。\n"
-                     "レベル・IV・技などはそのまま写し、番号と入手番号は新しくします。持ち物は写しません。\n\n複製しますか?",
-                     [this] { drawTop(); }))
-            return;
+        std::string what = isYoukai_ ? "妖怪" : spec_->name;
+        std::string body = isYoukai_
+            ? cur.name + " を複製します。\nレベル・IV・技などはそのまま写し、番号と入手番号は新しくします。持ち物は写しません。\n\n複製しますか?"
+            : cur.name + " を複製します。\nレベル・経験値などはそのまま写し、番号は新しくします。"
+              "妖怪には持たせていない状態で加えます。\n\n複製しますか?";
+        if (!confirm(what + "を複製", body, [this] { drawTop(); })) return;
         int index = -1;
         std::string err;
-        if (!yw::duplicateYoukai(a.save.body, a.specs, static_cast<uint32_t>(cur.saveIndex), index, err)) {
+        bool ok = isYoukai_ ? yw::duplicateYoukai(a.save.body, a.specs, static_cast<uint32_t>(cur.saveIndex), index, err)
+                            : yw::duplicateListEntry(a.save.body, a.specs, *spec_, static_cast<uint32_t>(cur.saveIndex), index, err);
+        if (!ok) {
             message("複製できません", err.empty() ? "空きの枠がありません。" : err, [this] { drawTop(); });
             return;
         }
@@ -429,6 +433,9 @@ public:
                     if (k < a.specs.listBase.size()) base = a.specs.listBase[k];
                 }
             const yw::EntrySpec* sp = spec_;
+            // 魂 (レベルのある一覧) は、選んでいる物を複製できる (run が空 = 複製)
+            if (findField(*spec_, "level") && lv_.count && !rows_[view_[lv_.cursor]].empty)
+                tools.push_back({"選んでいる" + spec_->name + "を複製", "", nullptr});
             tools.push_back({"自動付番", "使っている枠に、番号1・番号2 を前から順に振り直します。",
                              [sp, base](yw::SaveBody& b) {
                                  return std::to_string(yw::autoNumber(b, *sp, base)) + " 件に番号を振り直しました。";

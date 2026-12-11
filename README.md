@@ -59,7 +59,8 @@ Yo-kai Editor 3 の解析 (`docs/spec_yw3_tabs.md`) に合わせています。�
   - ランク・種族の表 (`3ds/romfs/data/<ゲーム>/youkai_info.tsv`) は `tools/make_youkai_info.py` で、公開のデータ ([Emerick2/yo-kai-API](https://github.com/Emerick2/yo-kai-API)、[jimmyhillis/yokai-watch](https://github.com/jimmyhillis/yokai-watch)) から作りました。ボスや一部の特別な妖怪 (2 は 10 体、3 は 40 体) は分からないので、並べると最後に来ます。
 - **検索** (X): 名前の一部で探せます。ひらがなとカタカナ、全角と半角は区別しません。
 - **空きを隠す、目印で絞り込む**
-- 種類を選ぶ画面 (妖怪・アイテムの選択) でも、同じ並べ替えと検索が使えます。
+- 種類を選ぶ画面 (妖怪・アイテムの選択) でも、同じ並べ替えと検索が使えます。妖怪と魂は **種族・ランクで絞り込めます** (SELECT。魂は名前から元の妖怪を探し、その図鑑番号・種族・ランクを使います)。
+- 魂の一覧のツール (L) で、選んでいる魂を複製できます (番号は新しくし、妖怪には持たせていない状態で加えます)。
 
 Editor 3 から取り入れた機能:
 

@@ -76,15 +76,17 @@ YoukaiInfo youkaiInfo(const yw::ListRow& r) {
     const App& a = the();
     if (r.id) {
         auto it = a.infoById.find(r.id);
-        return it != a.infoById.end() ? it->second : YoukaiInfo{};
+        if (it != a.infoById.end()) return it->second;
+        // 魂などは、行の番号 (元の妖怪の図鑑番号) から探す
     }
     auto it = a.infoByNumber.find(r.number);
     return it != a.infoByNumber.end() ? it->second : YoukaiInfo{};
 }
 
-std::string rankTribeText(const YoukaiInfo& i) {
-    static const char* const kTribes[] = {"", "イサマシ族", "フシギ族", "ゴーケツ族", "プリチー族", "ポカポカ族", "ブキミー族",
+static const char* const kTribes[] = {"", "イサマシ族", "フシギ族", "ゴーケツ族", "プリチー族", "ポカポカ族", "ブキミー族",
                                           "ウスラカゲ族", "ニョロロン族", "怪魔", "エンマ族", "ボス"};
+
+std::string rankTribeText(const YoukaiInfo& i) {
     std::string s;
     if (i.rank >= 1 && i.rank <= 6) s = std::string("ランク ") + "SABCDE"[i.rank - 1];
     if (i.tribe >= 1 && i.tribe <= 11) s += (s.empty() ? "" : "・") + std::string(kTribes[i.tribe]);
@@ -243,6 +245,22 @@ bool pickFromTable(const std::string& title, const yw::DataTable& table, uint32_
         r.name = "(なし)";
         rows.push_back(r);
     }
+    // 魂は、名前 (「○○」「○○の魂」「○○のＢ魂」) から元の妖怪を探し、その図鑑番号を行の番号にする
+    // (図鑑番号・ランク・種族で並べたり絞り込んだりできるように)
+    const bool soulTable = &table == &the().data.soul;
+    std::map<std::string, int> youkaiNumber;
+    if (soulTable)
+        for (auto& e : the().data.youkai.entries())
+            if (e.index > 0) youkaiNumber.emplace(e.name, e.index);
+    auto soulOwner = [&](const std::string& name) {
+        for (const char* suffix : {"のＢ魂", "のB魂", "の魂", ""}) {
+            size_t n = std::strlen(suffix);
+            if (name.size() < n || name.compare(name.size() - n, n, suffix) != 0) continue;
+            auto it = youkaiNumber.find(name.substr(0, name.size() - n));
+            if (it != youkaiNumber.end()) return it->second;
+        }
+        return -1;
+    };
     int i = 0;
     for (auto& e : table.entries()) {
         yw::ListRow r;
@@ -251,12 +269,27 @@ bool pickFromTable(const std::string& title, const yw::DataTable& table, uint32_
         r.name = e.name;
         r.sortKey = e.sortKey;
         r.number = e.index;
+        if (soulTable && r.number < 0) r.number = soulOwner(e.name);
         (void)numberTable;
         rows.push_back(r);
     }
     yw::ListQuery q;
-    std::vector<int> view = sortRows(rows, q);
-    const bool youkaiTable = &table == &the().data.youkai && !the().infoById.empty();
+    const bool youkaiTable = (&table == &the().data.youkai || soulTable) && !the().infoById.empty();
+    // 種族・ランクの絞り込み (0 = すべて)。どちらも YoukaiInfo の番号
+    int onlyTribe = 0, onlyRank = 0;
+    auto makeView = [&] {
+        std::vector<int> v = sortRows(rows, q);
+        if (!onlyTribe && !onlyRank) return v;
+        std::vector<int> out;
+        for (int k : v) {
+            if (rows[k].saveIndex < 0) continue;                 // (なし)
+            YoukaiInfo inf = youkaiInfo(rows[k]);
+            if ((onlyTribe && inf.tribe != onlyTribe) || (onlyRank && inf.rank != onlyRank)) continue;
+            out.push_back(k);
+        }
+        return out;
+    };
+    std::vector<int> view = makeView();
     // 上画面に一覧、下画面に選んでいるもの・決定・検索・並べ替え
     ListView lv;
     placeOnTop(lv);
@@ -277,8 +310,11 @@ bool pickFromTable(const std::string& title, const yw::DataTable& table, uint32_
         g.text(r.name, x + 50, midY(y, h, sz::row), sz::row, r.id == id ? color::changed : color::ink, Left, w - 60);
     };
     PageButtons pages{layout::pageX, layout::cardY, layout::pageW, layout::pageH};
-    Button bOk{3, layout::buttonsY, 102, layout::buttonsH, "決定"}, bSearch{109, layout::buttonsY, 102, layout::buttonsH, "検索"},
-        bSort{215, layout::buttonsY, 102, layout::buttonsH, "並べ替え"};
+    // 種族・ランクが分かる一覧 (妖怪・魂) は、ボタンを 4 つにして「絞り込み」を足す
+    const float bw = youkaiTable ? 77 : 102, bstep = youkaiTable ? 79 : 106;
+    Button bOk{3, layout::buttonsY, bw, layout::buttonsH, "決定"}, bSearch{3 + bstep, layout::buttonsY, bw, layout::buttonsH, "検索"},
+        bSort{3 + 2 * bstep, layout::buttonsY, bw, layout::buttonsH, "並べ替え"},
+        bFilter{3 + 3 * bstep, layout::buttonsY, bw, layout::buttonsH, "絞り込み", youkaiTable};
     auto drawTopScreen = [&] {
         Gfx& g = gfx();
         g.background(true);
@@ -290,8 +326,11 @@ bool pickFromTable(const std::string& title, const yw::DataTable& table, uint32_
         }
         std::string cond = std::string("並び: ") + sortLabel(q.key) + (q.descending ? "・逆順" : "");
         if (!q.text.empty()) cond += "   検索「" + q.text + "」";
+        if (onlyTribe) cond += std::string("   ") + kTribes[onlyTribe];
+        if (onlyRank) cond += std::string("   ランク ") + "SABCDE"[onlyRank - 1];
         statusLine(cond);
-        g.footerHint("A:決定 B:やめる X:名前で探す Y:並べ替え L/R:ページ", true);
+        g.footerHint(youkaiTable ? "A:決定 B:やめる X:名前 Y:並べ替え SELECT:種族・ランク L/R:ページ"
+                                 : "A:決定 B:やめる X:名前で探す Y:並べ替え L/R:ページ", true);
     };
     while (frame()) {
         lv.update();
@@ -305,15 +344,40 @@ bool pickFromTable(const std::string& title, const yw::DataTable& table, uint32_
             return true;
         }
         bool search = (d & KEY_X) || bSearch.hit(), sort = (d & KEY_Y) || bSort.hit();
-        if (search || sort) {
+        bool filter = youkaiTable && ((d & KEY_SELECT) || bFilter.hit());
+        if (search || sort || filter) {
             if (search) inputText("名前の一部 (漢字・ひらがな・カタカナ)", q.text, 20, false, true);
-            else {
+            else if (filter) {
+                // この一覧にある種族・ランクだけを選択肢に出す
+                std::vector<int> tribes, ranks;
+                for (auto& r : rows) {
+                    YoukaiInfo inf = youkaiInfo(r);
+                    if (inf.tribe >= 1 && inf.tribe <= 11 && std::find(tribes.begin(), tribes.end(), inf.tribe) == tribes.end())
+                        tribes.push_back(inf.tribe);
+                    if (inf.rank >= 1 && inf.rank <= 6 && std::find(ranks.begin(), ranks.end(), inf.rank) == ranks.end())
+                        ranks.push_back(inf.rank);
+                }
+                std::sort(tribes.begin(), tribes.end());
+                std::sort(ranks.begin(), ranks.end());
+                std::vector<std::string> opts{"すべて表示 (絞り込みを外す)"};
+                for (int t : tribes) opts.push_back(std::string("種族: ") + kTribes[t] + (t == onlyTribe ? "  (選択中)" : ""));
+                for (int r : ranks) opts.push_back(std::string("ランク: ") + "SABCDE"[r - 1] + (r == onlyRank ? "  (選択中)" : ""));
+                int c = choose("種族・ランクで絞り込む (種族とランクは両方指定できます)", opts, 0, drawTopScreen);
+                if (c == 0) onlyTribe = onlyRank = 0;
+                else if (c > 0 && c <= static_cast<int>(tribes.size())) {
+                    int t = tribes[c - 1];
+                    onlyTribe = onlyTribe == t ? 0 : t;               // 同じものを選ぶと外す
+                } else if (c > static_cast<int>(tribes.size())) {
+                    int r = ranks[c - 1 - tribes.size()];
+                    onlyRank = onlyRank == r ? 0 : r;
+                }
+            } else {
                 std::vector<yw::SortKey> keys{yw::SortKey::SaveOrder, yw::SortKey::Number, yw::SortKey::Name};
                 if (youkaiTable) { keys.push_back(kSortRank); keys.push_back(kSortTribe); }
                 keys.push_back(yw::SortKey::Id);
                 sortMenu(q, keys, false, "", drawTopScreen);
             }
-            view = sortRows(rows, q);
+            view = makeView();
             lv.count = static_cast<int>(view.size());
             lv.cursor = 0;
             lv.clamp();
@@ -345,6 +409,7 @@ bool pickFromTable(const std::string& title, const yw::DataTable& table, uint32_
         bOk.draw(false, color::gold);
         bSearch.draw(!q.text.empty());
         bSort.draw();
+        if (youkaiTable) bFilter.draw(onlyTribe || onlyRank);
         touchFx();
         g.endFrame();
     }

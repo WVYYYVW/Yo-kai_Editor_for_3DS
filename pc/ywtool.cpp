@@ -209,6 +209,50 @@ int main(int argc, char** argv) {
                 ng += check(n2Newest, "加えた枠の番号2 がいちばん大きい");
                 ng += check(refsSame, "妖怪の持ち物は、加える前と同じ枠を指したまま");
             }
+        // 魂 (レベルのある一覧) の複製 (写しの上で試す): 妖怪に持たせている物があればそれを複製する
+        for (auto& L : sp.lists) {
+            if (!field(L, "level")) continue;
+            yw::SaveBody c;
+            c.parse(b.raw());
+            c.game = b.game;
+            uint32_t mark = 0;
+            for (auto& h : sp.heldSlots)
+                for (auto& s2 : h.sources)
+                    if (&sp.lists[s2.list] == &L) mark = s2.mark;
+            int src = -1;
+            for (uint32_t i = 0; i < L.count; ++i) {
+                Bytes e = yw::readEntry(c, L, i);
+                if (yw::entryIsEmpty(L, e)) continue;
+                if (src < 0 || (mark && e[mark])) src = static_cast<int>(i);
+                if (mark && e[mark]) break;
+            }
+            if (src < 0) { std::printf("     %s: 複製する物がない\n", L.name.c_str()); continue; }
+            Bytes before = yw::readEntry(c, L, src);
+            int usedBefore = used(c, L), ni = -1;
+            std::string derr;
+            bool ok = yw::duplicateListEntry(c, sp, L, static_cast<uint32_t>(src), ni, derr);
+            ng += check(ok, (L.name + "を複製する " + derr).c_str());
+            if (!ok) continue;
+            Bytes made = yw::readEntry(c, L, ni);
+            bool same = true;
+            for (size_t k = 4; k < made.size(); ++k)
+                if (k != mark && made[k] != before[k]) same = false;
+            int n1 = made[0] | made[1] << 8, n2 = made[2] | made[3] << 8;
+            bool n1Unique = true, n2Newest = true;
+            for (uint32_t i = 0; i < L.count; ++i) {
+                Bytes o = yw::readEntry(c, L, i);
+                if (static_cast<int>(i) == ni || yw::entryIsEmpty(L, o)) continue;
+                if ((o[0] | o[1] << 8) == n1) n1Unique = false;
+                if ((o[2] | o[3] << 8) >= n2) n2Newest = false;
+            }
+            std::printf("     %s の複製: 枠 %d (印 %d) → 枠 %d、番号1 0x%04X、番号2 %d\n", L.name.c_str(), src,
+                        mark ? before[mark] : -1, ni, n1, n2);
+            ng += check(used(c, L) == usedBefore + 1, "複製で 1 つ増える");
+            ng += check(same, "複製は番号と持たせている印のほかは元と同じ");
+            ng += check(!mark || made[mark] == 0, "複製は妖怪に持たせていない");
+            ng += check(n1Unique && n2Newest, "複製の番号1 は重ならず、番号2 はいちばん大きい");
+            ng += check(yw::readEntry(c, L, src) == before, "複製の元は変わらない");
+        }
         // 妖怪の複製 (写しの上で試す): 持ち物のある妖怪があればそれを、無ければ最初の妖怪を複製する
         {
             yw::SaveBody c;

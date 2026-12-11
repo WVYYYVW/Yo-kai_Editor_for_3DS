@@ -107,6 +107,10 @@ void assignNewKey(const SaveBody& b, const GameSpecs& s, const EntrySpec& list, 
 // 妖怪を複製する: addYoukai で同じ種類の新しい枠を作り (番号・入手番号・並びはそこで決まる)、
 // youkaiOwnBytes を除いた中身を元の枠から写す。持ち物 (youkaiRefOffsets) は外す (同じ物を 2 体に持たせないため)
 bool duplicateYoukai(SaveBody& b, const GameSpecs& s, uint32_t srcIndex, int& newIndex, std::string& err);
+// 一覧の枠 (魂など) を複製する: 空きの枠に中身を写し、番号1・番号2 を assignNewKey で新しくし、
+// 「妖怪に持たせている」印や数 (heldSlots の mark) は 0 にする
+bool duplicateListEntry(SaveBody& b, const GameSpecs& s, const EntrySpec& list, uint32_t srcIndex, int& newIndex,
+                        std::string& err);
 // キーから名前 (見つからなければ「番号 n1-n2」)
 std::string heldName(const SaveBody& b, const GameSpecs& s, uint32_t offset, uint32_t key);
 // 妖怪 youkaiIndex に key の物を持たせる (0 なら外す)。前の物の「持たせている数 / 印」を戻し、新しい物に付ける

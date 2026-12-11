@@ -212,6 +212,22 @@ bool duplicateYoukai(SaveBody& b, const GameSpecs& s, uint32_t srcIndex, int& ne
     return true;
 }
 
+bool duplicateListEntry(SaveBody& b, const GameSpecs& s, const EntrySpec& list, uint32_t srcIndex, int& newIndex,
+                        std::string& err) {
+    if (srcIndex >= list.count) { err = "枠が見つかりません。"; return false; }
+    Bytes e = readEntry(b, list, srcIndex);
+    if (entryIsEmpty(list, e)) { err = "空きの枠は複製できません。"; return false; }
+    int idx = firstEmpty(b, list);
+    if (idx < 0) { err = list.name + "の枠がいっぱいです。"; return false; }
+    assignNewKey(b, s, list, static_cast<uint32_t>(idx), e);
+    for (auto& h : s.heldSlots)
+        for (auto& src : h.sources)
+            if (src.list < s.lists.size() && &s.lists[src.list] == &list && src.mark < e.size()) e[src.mark] = 0;
+    if (!writeEntry(b, list, static_cast<uint32_t>(idx), e)) { err = "書き込めませんでした。"; return false; }
+    newIndex = idx;
+    return true;
+}
+
 void assignNewKey(const SaveBody& b, const GameSpecs& s, const EntrySpec& list, uint32_t index, Bytes& e) {
     const FieldDef *n1 = nullptr, *n2 = nullptr;
     for (auto& f : list.fields) {
