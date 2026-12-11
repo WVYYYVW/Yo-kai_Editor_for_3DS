@@ -398,12 +398,15 @@ int choose(const std::string& title, const std::vector<std::string>& options, in
     return -1;
 }
 
-bool inputText(const std::string& hint, std::string& value, int maxChars, bool multiline) {
+bool inputText(const std::string& hint, std::string& value, int maxChars, bool multiline, bool kanji) {
     SwkbdState kb;
     swkbdInit(&kb, SWKBD_TYPE_NORMAL, 2, maxChars);
     swkbdSetHintText(&kb, hint.c_str());
     swkbdSetInitialText(&kb, value.c_str());
-    if (multiline) swkbdSetFeatures(&kb, SWKBD_MULTILINE);
+    u32 features = 0;
+    if (multiline) features |= SWKBD_MULTILINE;
+    if (kanji) features |= SWKBD_PREDICTIVE_INPUT;
+    if (features) swkbdSetFeatures(&kb, features);
     std::vector<char> out(maxChars * 4 + 1);
     SwkbdButton b = swkbdInputText(&kb, out.data(), out.size());
     if (b != SWKBD_BUTTON_CONFIRM) return false;
@@ -486,7 +489,7 @@ bool sortMenu(yw::ListQuery& q, const std::vector<yw::SortKey>& keys, bool hasFl
                 } else if (label == "向き") {
                     work.descending = !work.descending;
                 } else if (label == "名前で探す" && act) {
-                    inputText("名前の一部 (ひらがな・カタカナどちらでも)", work.text, 20);
+                    inputText("名前の一部 (漢字・ひらがな・カタカナ)", work.text, 20, false, true);
                 } else if (label == "空きの枠") {
                     work.hideEmpty = !work.hideEmpty;
                 } else if (label == flagLabel && hasFlag) {

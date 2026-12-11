@@ -306,7 +306,7 @@ bool pickFromTable(const std::string& title, const yw::DataTable& table, uint32_
         }
         bool search = (d & KEY_X) || bSearch.hit(), sort = (d & KEY_Y) || bSort.hit();
         if (search || sort) {
-            if (search) inputText("名前の一部", q.text, 20);
+            if (search) inputText("名前の一部 (漢字・ひらがな・カタカナ)", q.text, 20, false, true);
             else {
                 std::vector<yw::SortKey> keys{yw::SortKey::SaveOrder, yw::SortKey::Number, yw::SortKey::Name};
                 if (youkaiTable) { keys.push_back(kSortRank); keys.push_back(kSortTribe); }
@@ -371,7 +371,7 @@ const GuidePage kGuidePages[] = {
     {"一覧の動かし方",
      "一覧は上画面に、選んでいるものの中身は下画面の枠に出ます。\n"
      "・十字キー、または下画面の枠を上下になぞると動きます\n"
-     "・▲▼ や L/R で、1 ページずつ動きます\n"
+     "・▲▼ や L/R で、1 ページずつ動きます (妖怪・どうぐの一覧では L はツール)\n"
      "・枠をタップ、または A で開きます\n"
      "・Y で並べ替え・絞り込み、X で追加します\n"
      "・L でツール (全部を最大にする など)、SELECT で何体か選んで一括編集できます"},

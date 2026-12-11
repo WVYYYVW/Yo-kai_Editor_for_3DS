@@ -449,6 +449,9 @@ public:
 
     void update() override {
         if (needReload_) { reload(); needReload_ = false; }
+        // L はツール。一覧の「1 ページ上へ」(L) より先に見て、選んでいる妖怪が動かないようにする
+        // (複数選択中は、ツールを使わないので L でページを送る)
+        if ((input().down & KEY_L) && !multi_) { toolsMenu(); return; }
         bool picked = lv_.update();
         if (pageButtons().update(lv_)) return;
         if (lv_.count && cardTapped()) { picked = true; lv_.flash(); }
@@ -466,7 +469,7 @@ public:
             return;
         }
         if (bSearch.hit()) {
-            inputText("名前の一部 (ひらがな・カタカナどちらでも)", q_.text, 20);
+            inputText("名前の一部 (漢字・ひらがな・カタカナ)", q_.text, 20, false, true);
             reload();
             return;
         }
@@ -476,7 +479,6 @@ public:
             return;
         }
         if ((d & KEY_X) || bAdd.hit()) { addNew(); needReload_ = true; return; }
-        if ((d & KEY_L) && !multi_) { toolsMenu(); return; }
         if (!lv_.count) return;
         const yw::ListRow& cur = rows_[view_[lv_.cursor]];
         if (multi_) {
@@ -654,7 +656,7 @@ public:
             return;
         }
         if ((d & KEY_X) || bSearch.hit()) {
-            inputText("名前の一部 (ひらがな・カタカナどちらでも)", q_.text, 20);
+            inputText("名前の一部 (漢字・ひらがな・カタカナ)", q_.text, 20, false, true);
             reload();
             return;
         }

@@ -46,9 +46,30 @@ static uint32_t foldChar(uint32_t c) {
     return c;
 }
 
+// 半角カタカナ (U+FF66〜U+FF9D) → 全角カタカナ。濁点・半濁点 (U+FF9E / U+FF9F) は前の字に付ける
+static std::vector<uint32_t> widenKana(const std::vector<uint32_t>& in) {
+    static const char16_t kFull[] = u"ヲァィゥェォャュョッーアイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワン";
+    std::vector<uint32_t> out;
+    for (uint32_t c : in) {
+        if (c >= 0xFF66 && c <= 0xFF9D) { out.push_back(kFull[c - 0xFF66]); continue; }
+        if ((c == 0xFF9E || c == 0xFF9F) && !out.empty()) {
+            uint32_t& p = out.back();
+            bool hv = (p >= 0x30CF && p <= 0x30DB && (p - 0x30CF) % 3 == 0);       // ハ行 (ハヒフヘホ)
+            if (c == 0xFF9E && p == 0x30A6) { p = 0x30F4; continue; }              // ウ゛ → ヴ
+            if (c == 0xFF9E && ((p >= 0x30AB && p <= 0x30C1 && (p - 0x30AB) % 2 == 0) ||   // カ〜チ
+                                (p >= 0x30C4 && p <= 0x30C8 && (p - 0x30C4) % 2 == 0) ||   // ツテト
+                                hv)) { p += 1; continue; }
+            if (c == 0xFF9F && hv) { p += 2; continue; }
+            continue;                                                             // 付けられない濁点は捨てる
+        }
+        out.push_back(c);
+    }
+    return out;
+}
+
 std::string normalizeForSort(const std::string& utf8) {
     std::string out;
-    for (uint32_t c : decodeUtf8(utf8)) {
+    for (uint32_t c : widenKana(decodeUtf8(utf8))) {
         if (c == 0x30FC || c == 0x2605 || c == 0x2606 || c == ' ' || c == 0x3000) continue;  // ー ★ ☆ 空白は無視
         appendUtf8(out, foldChar(c));
     }

@@ -106,7 +106,8 @@ bool confirm(const std::string& title, const std::string& body, DrawFn drawTop =
 // 選択肢から 1 つ選ぶ。キャンセルなら -1
 int choose(const std::string& title, const std::vector<std::string>& options, int initial = 0, DrawFn drawTop = nullptr);
 // ソフトウェアキーボード。キャンセルなら false
-bool inputText(const std::string& hint, std::string& value, int maxChars, bool multiline = false);
+// kanji = true なら、かな漢字変換 (予測変換) を使える (検索用。日本の 3DS で漢字を打つのに要る)
+bool inputText(const std::string& hint, std::string& value, int maxChars, bool multiline = false, bool kanji = false);
 bool inputNumber(const std::string& hint, long long& value, long long min, long long max);
 // 3DS 側だけで足した並べ方 (core の SortKey の後ろの番号を使う。並べ替えは app::sortRows が行う)
 constexpr yw::SortKey kSortRank = static_cast<yw::SortKey>(100);    // ランク順 (S → E)
