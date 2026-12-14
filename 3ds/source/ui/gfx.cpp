@@ -6,6 +6,59 @@
 
 namespace ui {
 
+namespace color {
+u32 header, gold, cream, paper, ink, inkSoft, edge, footer, select, changed, changedBg, marked, danger, dangerBg, shade,
+    stripe, fx;
+static bool g_light = true;
+
+void setTheme(bool light) {
+    g_light = light;
+    if (light) {
+        // 明るいテーマ: 白い地に濃い文字。3DS の暗い画面でも読めるよう、薄い文字も線も濃いめにする
+        header = rgba(0xD0, 0x1F, 0x2B);
+        cream = rgba(0xEC, 0xEE, 0xF1);
+        paper = rgba(0xFF, 0xFF, 0xFF);
+        ink = rgba(0x0A, 0x0C, 0x10);
+        inkSoft = rgba(0x3A, 0x41, 0x4C);
+        edge = rgba(0x8C, 0x94, 0xA0);
+        footer = rgba(0xD8, 0xDC, 0xE2);
+        select = rgba(0xFF, 0xD6, 0xD9);
+        changed = rgba(0x0A, 0x4F, 0xC4);
+        changedBg = rgba(0xD3, 0xE2, 0xFA);
+        marked = rgba(0x0E, 0x7F, 0x43);
+        danger = rgba(0xC0, 0x16, 0x20);
+        dangerBg = rgba(0xFA, 0xD5, 0xD8);
+        shade = rgba(0x10, 0x12, 0x15, 0xA0);
+        stripe = rgba(0xE0, 0xE3, 0xE8);
+        fx = rgba(0x10, 0x12, 0x15);
+    } else {
+        // 暗いテーマ: 前より文字を明るく、線をはっきりさせた
+        header = rgba(0xF0, 0x55, 0x5A);
+        cream = rgba(0x11, 0x13, 0x17);
+        paper = rgba(0x1E, 0x22, 0x29);
+        ink = rgba(0xFF, 0xFF, 0xFF);
+        inkSoft = rgba(0xB8, 0xBE, 0xC8);
+        edge = rgba(0x4A, 0x51, 0x5C);
+        footer = rgba(0x0B, 0x0D, 0x10);
+        select = rgba(0x3A, 0x2A, 0x30);
+        changed = rgba(0x82, 0xB6, 0xFF);
+        changedBg = rgba(0x1C, 0x2C, 0x44);
+        marked = rgba(0x4C, 0xD6, 0x8C);
+        danger = rgba(0xFF, 0x70, 0x76);
+        dangerBg = rgba(0x44, 0x20, 0x25);
+        shade = rgba(0, 0, 0, 0xB8);
+        stripe = rgba(0x17, 0x1A, 0x20);
+        fx = rgba(0xFF, 0xFF, 0xFF);
+    }
+    gold = header;
+}
+
+bool lightTheme() { return g_light; }
+
+// 何も読み込む前でも色が決まっているように
+static const bool g_themeInit = (setTheme(true), true);
+}  // namespace color
+
 Gfx& gfx() {
     static Gfx g;
     return g;

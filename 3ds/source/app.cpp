@@ -428,7 +428,8 @@ const GuidePage kGuidePages[] = {
      "妖怪ウォッチ2 (元祖・本家・真打)・妖怪ウォッチ3・\n"
      "妖怪ウォッチバスターズ (赤猫団・白犬隊・月兎組) に対応しています。\n\n"
      "はじめに、使い方を簡単に説明します。\n"
-     "あとから タイトル画面の「使い方」(X) で、いつでも見られます。"},
+     "あとから タイトル画面の「使い方」(X) で、いつでも見られます。\n"
+     "画面が見にくいときは、タイトル画面のボタンで明るい色と暗い色を切り替えられます。"},
     {"ゲームとセーブデータを選ぶ",
      "まずタイトル画面で、編集するゲームを選びます。\n"
      "次に、セーブデータ (1〜3) を選ぶと、メニューが出ます。\n\n"
@@ -461,7 +462,7 @@ const GuidePage kGuidePages[] = {
      "・分からない値は、変えないのがおすすめです\n"
      "・保存の途中で HOME メニューから閉じても、書き込みが終わるのを待ってから終わります"},
     {"アップデート",
-     "タイトル画面の「アップデート」(SELECT) で、GitHub に新しい版があるか調べて、そのまま入れ替えられます"
+     "タイトル画面の「更新」(SELECT) で、GitHub に新しい版があるか調べて、そのまま入れ替えられます"
      " (インターネットにつながっている必要があります)。\n\n"
      "入れ替えたあとは、アプリが一度終わります。HOME メニューから起動し直してください。"},
 };
@@ -559,6 +560,34 @@ private:
 
 std::unique_ptr<Scene> makeGuide() { return std::make_unique<Guide>(); }
 
+// ---- 色のテーマ ---------------------------------------------------------------------------
+
+namespace {
+const char* const kThemeFile = "sdmc:/3ds/YokaiEditor/config/theme";
+}
+
+void loadTheme() {
+    bool light = true;
+    if (FILE* f = std::fopen(kThemeFile, "r")) {
+        char buf[16] = {};
+        if (std::fgets(buf, sizeof buf, f)) light = std::strncmp(buf, "dark", 4) != 0;
+        std::fclose(f);
+    }
+    ui::color::setTheme(light);
+}
+
+void toggleTheme() {
+    bool light = !ui::color::lightTheme();
+    ui::color::setTheme(light);
+    mkdir("sdmc:/3ds", 0777);
+    mkdir("sdmc:/3ds/YokaiEditor", 0777);
+    mkdir("sdmc:/3ds/YokaiEditor/config", 0777);
+    if (FILE* f = std::fopen(kThemeFile, "w")) {
+        std::fputs(light ? "light\n" : "dark\n", f);
+        std::fclose(f);
+    }
+}
+
 // ---- アップデート (GitHub の最新のリリースを調べて、CIA を入れ替える) -------------------
 
 namespace {
@@ -638,6 +667,7 @@ public:
         if (d & KEY_Y) rescan();
         if ((d & KEY_X) || guideButton().hit()) { push(makeGuide()); return; }
         if ((d & KEY_SELECT) || updateButton().hit()) { checkUpdate(); return; }
+        if (themeButton().hit()) { toggleTheme(); return; }
         if (((d & KEY_A) || picked) && lv.count) {
             the().title = the().titles[lv.cursor];
             push(makeSlotSelect());
@@ -681,10 +711,13 @@ public:
         }
         lv.draw();
         guideButton().draw();
+        themeButton().draw();
         updateButton().draw();
     }
-    Button guideButton() const { return {8, 210, 148, 26, "使い方 (X)"}; }
-    Button updateButton() const { return {164, 210, 148, 26, "アップデート (SELECT)"}; }
+    Button guideButton() const { return {4, 208, 100, 28, "使い方 (X)"}; }
+    // 押すたびに明るい / 暗いを切り替える (今と逆の方を書いておく)
+    Button themeButton() const { return {108, 208, 100, 28, ui::color::lightTheme() ? "暗い色にする" : "明るい色にする"}; }
+    Button updateButton() const { return {212, 208, 104, 28, "更新 (SELECT)"}; }
 private:
     ListView lv;
 };

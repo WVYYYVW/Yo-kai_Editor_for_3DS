@@ -15,32 +15,36 @@ constexpr int TOP_W = 400, BOTTOM_W = 320, SCREEN_H = 240;
 
 namespace color {
 constexpr u32 rgba(u8 r, u8 g, u8 b, u8 a = 255) { return C2D_Color32(r, g, b, a); }
-// 暗い無彩色の地に、赤を 1 色だけ差し色に使う配色 (ミニマル・ダーク)
-constexpr u32 header = rgba(0xE5, 0x48, 0x4D);      // 差し色 (選択の枠・見出しの印・大事なボタン)
-constexpr u32 headerDark = rgba(0x0B, 0x0D, 0x10);
-constexpr u32 gold = header;                          // 大事なボタン・目印 (差し色と同じ)
-constexpr u32 cream = rgba(0x11, 0x13, 0x17);       // 地
-constexpr u32 paper = rgba(0x1A, 0x1D, 0x23);       // 枠の中
-constexpr u32 ink = rgba(0xE6, 0xE8, 0xEB);         // 文字
-constexpr u32 inkSoft = rgba(0x8A, 0x90, 0x9A);
-constexpr u32 edge = rgba(0x2B, 0x2F, 0x37);        // 枠・ボタンの細い線
-constexpr u32 dark = rgba(0x11, 0x13, 0x17);        // 明るい色の上の文字
-constexpr u32 footer = rgba(0x0B, 0x0D, 0x10);      // 見出しと案内の帯
+// 色はテーマ (明るい / 暗い) で入れ替わる。3DS の画面は暗めなので、既定は明るいテーマ (白地に黒い文字)。
+// 差し色は赤を 1 色だけ使う。値は gfx.cpp の setTheme で決める
+extern u32 header;      // 差し色 (選択の枠・見出しの印・大事なボタン)
+extern u32 gold;        // 大事なボタン・目印 (差し色と同じ)
+extern u32 cream;       // 地
+extern u32 paper;       // 枠の中
+extern u32 ink;         // 文字
+extern u32 inkSoft;     // 薄い文字
+extern u32 edge;        // 枠・ボタンの細い線
+extern u32 footer;      // 見出しと案内の帯
+extern u32 select;      // 選択中の行
+extern u32 changed;     // 未適用の変更 (青)
+extern u32 changedBg;
+extern u32 marked;      // 複数選択の印 (緑)
+extern u32 danger;
+extern u32 dangerBg;    // 消す・戻すボタン
+extern u32 shade;       // ダイアログの後ろを暗くする
+extern u32 stripe;      // 一覧の縞・押せないボタン
+extern u32 fx;          // タッチの波紋・決定の光 (地と逆の明るさ。透明度を付けて使う)
 constexpr u32 white = rgba(0xFF, 0xFF, 0xFF);
-constexpr u32 select = rgba(0x25, 0x2A, 0x32);      // 選択中の行
-constexpr u32 changed = rgba(0x6E, 0xA8, 0xFE);     // 未適用の変更 (青)
-constexpr u32 changedBg = rgba(0x18, 0x26, 0x3A);
-constexpr u32 marked = rgba(0x3D, 0xBE, 0x7B);      // 複数選択の印 (緑)
-constexpr u32 danger = rgba(0xFF, 0x63, 0x69);
-constexpr u32 dangerBg = rgba(0x3A, 0x1D, 0x21);    // 消す・戻すボタン
-constexpr u32 shade = rgba(0, 0, 0, 0xB8);
-constexpr u32 stripe = rgba(0x15, 0x18, 0x1D);      // 一覧の縞
+
+void setTheme(bool light);
+bool lightTheme();
 
 // 明るい色か (その上の文字を暗くするため)。C2D_Color32 は r | g<<8 | b<<16 | a<<24
 constexpr bool isLight(u32 c) {
     return (299 * (c & 0xFF) + 587 * ((c >> 8) & 0xFF) + 114 * ((c >> 16) & 0xFF)) / 1000 > 150;
 }
-constexpr u32 textOn(u32 fill) { return isLight(fill) ? dark : ink; }
+// 塗りの上の文字の色 (明るい塗りには黒、暗い塗りには白)
+constexpr u32 textOn(u32 fill) { return isLight(fill) ? rgba(0x10, 0x12, 0x15) : rgba(0xFF, 0xFF, 0xFF); }
 }  // namespace color
 
 enum Align { Left = 0, Center = 1, Right = 2 };

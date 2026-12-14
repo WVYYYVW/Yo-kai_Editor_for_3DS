@@ -76,6 +76,9 @@ std::unique_ptr<Scene> makeEntryEditor(const yw::EntrySpec* spec, std::vector<ui
 std::unique_ptr<Scene> makePlayer();
 std::unique_ptr<Scene> makeCheatCode();
 std::unique_ptr<Scene> makeBackups();
+// 色のテーマ (明るい / 暗い)。SD の config/theme に残す。読めなければ明るいテーマ
+void loadTheme();
+void toggleTheme();
 std::unique_ptr<Scene> makeGuide();     // 使い方 (閉じると、初めての起動では出さない印を SD に残す)
 bool guideSeen();                       // 使い方を一度見たか
 

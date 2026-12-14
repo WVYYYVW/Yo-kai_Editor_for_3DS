@@ -108,12 +108,12 @@ void touchFx() {
     g.resetView();
     for (auto& r : g_ripples) {
         float k = easeOut(r.t / 16.0f);
-        g.circle(r.x, r.y, 6 + 20 * k, withAlpha(color::white, static_cast<int>(60 * (1 - k))));
+        g.circle(r.x, r.y, 6 + 20 * k, withAlpha(color::fx, static_cast<int>(60 * (1 - k))));
         ++r.t;
     }
     g_ripples.erase(std::remove_if(g_ripples.begin(), g_ripples.end(), [](const Ripple& r) { return r.t > 16; }),
                     g_ripples.end());
-    if (in.touching && !in.dragged) g.circle(in.tx, in.ty, 4, withAlpha(color::white, 90));
+    if (in.touching && !in.dragged) g.circle(in.tx, in.ty, 4, withAlpha(color::fx, 90));
 }
 
 // ---- 一覧 ---------------------------------------------------------------------------
@@ -201,7 +201,7 @@ void ListView::draw() {
         }
         // 決定したときは、選んでいる行が白く光る
         if (flash_ > 0) {
-            g.rect(x, target, w - 8, rowH - 1, withAlpha(color::white, flash_ * 20));
+            g.rect(x, target, w - 8, rowH - 1, withAlpha(color::fx, flash_ * 20));
             --flash_;
         }
     }
