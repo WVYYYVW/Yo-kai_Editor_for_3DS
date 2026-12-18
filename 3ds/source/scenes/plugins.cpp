@@ -11,6 +11,7 @@
 #include <sys/stat.h>
 
 #include "app.hpp"
+#include "platform/pluginfs.hpp"
 #include "ui/widgets.hpp"
 
 using namespace ui;
@@ -19,94 +20,15 @@ namespace app {
 
 namespace {
 
-const char* const kLibrary = "sdmc:/3ds/YokaiEditor/plugins";
+using plg::baseName;
+using plg::isActive;
 
-bool endsWith(const std::string& s, const char* suffix) {
-    size_t n = std::strlen(suffix);
-    return s.size() >= n && s.compare(s.size() - n, n, suffix) == 0;
-}
-
-bool endsWithNoCase(const std::string& s, const char* suffix) {
-    size_t n = std::strlen(suffix);
-    if (s.size() < n) return false;
-    for (size_t i = 0; i < n; ++i) {
-        char a = s[s.size() - n + i], b = suffix[i];
-        if (a >= 'A' && a <= 'Z') a = static_cast<char>(a - 'A' + 'a');
-        if (a != b) return false;
-    }
-    return true;
-}
-
-// 3gx のファイルか。止めてあるもの (.3gx.off) と、Luma が読まない大文字の .3GX も数える
-bool isPluginName(const std::string& n) { return endsWithNoCase(n, ".3gx") || endsWithNoCase(n, ".3gx.off"); }
-
-// 拡張子を除いた名前 (表示と名前の付け替えに使う)
-std::string baseName(const std::string& n) {
-    if (endsWithNoCase(n, ".3gx.off")) return n.substr(0, n.size() - 8);
-    if (endsWithNoCase(n, ".3gx")) return n.substr(0, n.size() - 4);
-    return n;
-}
-
-// Luma が読み込むのは、小文字の「.3gx」で終わる名前だけ
-bool isActive(const std::string& n) { return endsWith(n, ".3gx"); }
-
-bool exists(const std::string& p) {
-    struct stat st;
-    return stat(p.c_str(), &st) == 0;
-}
-
-std::vector<std::string> listPlugins(const std::string& dir) {
-    std::vector<std::string> out;
-    if (DIR* d = opendir(dir.c_str())) {
-        while (dirent* e = readdir(d)) {
-            std::string n = e->d_name;
-            if (n.empty() || n[0] == '.' || e->d_type == DT_DIR || !isPluginName(n)) continue;
-            out.push_back(n);
-        }
-        closedir(d);
-    }
-    std::sort(out.begin(), out.end(), [](const std::string& a, const std::string& b) {
-        return baseName(a) < baseName(b);
-    });
-    return out;
-}
-
-void mkdirs(const std::string& path) {
-    // "sdmc:/" の後ろを 1 段ずつ作る
-    for (size_t i = std::strlen("sdmc:/"); i <= path.size(); ++i)
-        if (i == path.size() || path[i] == '/') mkdir(path.substr(0, i).c_str(), 0777);
-}
-
-bool copyFile(const std::string& from, const std::string& to, std::string& err) {
-    FILE* in = std::fopen(from.c_str(), "rb");
-    if (!in) { err = "読めません: " + from; return false; }
-    FILE* out = std::fopen(to.c_str(), "wb");
-    if (!out) { std::fclose(in); err = "書き込めません: " + to; return false; }
-    std::vector<char> buf(64 * 1024);
-    bool ok = true;
-    size_t n;
-    while ((n = std::fread(buf.data(), 1, buf.size(), in)) > 0)
-        if (std::fwrite(buf.data(), 1, n, out) != n) { ok = false; break; }
-    if (std::ferror(in)) ok = false;
-    std::fclose(in);
-    if (std::fclose(out) != 0) ok = false;
-    if (!ok) { std::remove(to.c_str()); err = "写している途中で失敗しました (SD の空きを確かめてください)"; }
-    return ok;
-}
-
-// 同じ名前があれば「名前 (2)」のようにずらす
-std::string freeName(const std::string& dir, const std::string& base, const char* ext) {
-    std::string n = base + ext;
-    for (int k = 2; exists(dir + "/" + n) && k < 100; ++k) n = base + " (" + std::to_string(k) + ")" + ext;
-    return n;
-}
+const std::string kRoot = "sdmc:";
 
 class Plugins : public Scene {
 public:
     Plugins(uint64_t titleId, std::string titleName) : titleName_(std::move(titleName)) {
-        char buf[64];
-        std::snprintf(buf, sizeof buf, "sdmc:/luma/plugins/%016llX", static_cast<unsigned long long>(titleId));
-        dir_ = buf;
+        dir_ = plg::titleDir(kRoot, titleId);
         placeOnTop(lv_);
         lv_.drawRow = [this](int i, float x, float y, float w, float h, bool sel) {
             Gfx& g = gfx();
@@ -127,7 +49,7 @@ public:
     }
 
     void reload() {
-        files_ = listPlugins(dir_);
+        files_ = plg::list(dir_);
         lv_.count = static_cast<int>(files_.size()) + 1;
         lv_.clamp();
     }
@@ -137,27 +59,7 @@ public:
 
     // index 番目 (-1 = なし) だけを .3gx にし、ほかは .3gx.off にする
     bool select(int index, std::string& err) {
-        for (int k = 0; k < static_cast<int>(files_.size()); ++k) {
-            const std::string& n = files_[k];
-            if (k == index) continue;
-            if (!isActive(n)) continue;
-            std::string to = freeName(dir_, baseName(n), ".3gx.off");
-            if (std::rename((dir_ + "/" + n).c_str(), (dir_ + "/" + to).c_str()) != 0) {
-                err = "名前を変えられません: " + n;
-                return false;
-            }
-        }
-        if (index >= 0) {
-            const std::string& n = files_[index];
-            if (!isActive(n)) {
-                std::string to = freeName(dir_, baseName(n), ".3gx");
-                if (std::rename((dir_ + "/" + n).c_str(), (dir_ + "/" + to).c_str()) != 0) {
-                    err = "名前を変えられません: " + n;
-                    return false;
-                }
-            }
-        }
-        return true;
+        return plg::select(dir_, index >= 0 ? files_[index] : std::string(), err);
     }
 
     void choose(int row) {
@@ -173,9 +75,10 @@ public:
 
     // SD の 3ds/YokaiEditor/plugins/ から、このゲームのフォルダへ写す (止めた状態で写す)
     void importFromLibrary() {
-        std::vector<std::string> lib = listPlugins(kLibrary);
+        const std::string library = plg::libraryDir(kRoot);
+        std::vector<std::string> lib = plg::list(library);
         if (lib.empty()) {
-            mkdirs(kLibrary);
+            plg::mkdirs(library);
             message("写せる 3gx がありません",
                     "SD カードの 3ds/YokaiEditor/plugins/ に 3gx を入れておくと、ここから各ゲームへ写せます。\n"
                     "(このフォルダを作りました)",
@@ -186,11 +89,11 @@ public:
         for (auto& n : lib) names.push_back(baseName(n));
         int c = ui::choose("3ds/YokaiEditor/plugins から写す", names, 0, [this] { drawTop(); });
         if (c < 0) return;
-        mkdirs(dir_);
-        std::string to = freeName(dir_, baseName(lib[c]), ".3gx.off");
+        plg::mkdirs(dir_);
+        std::string to = plg::freeName(dir_, baseName(lib[c]), ".3gx.off");
         std::string err;
         if (!runWithLoading("3gx を写しています",
-                            [&] { return copyFile(std::string(kLibrary) + "/" + lib[c], dir_ + "/" + to, err); }, true)) {
+                            [&] { return plg::copyFile(library + "/" + lib[c], dir_ + "/" + to, err); }, true)) {
             message("写せませんでした", err, [this] { drawTop(); });
             return;
         }
@@ -267,26 +170,23 @@ private:
 
 }  // namespace
 
+std::unique_ptr<Scene> makeTransfer();   // scenes/transfer.cpp (パソコンと Wi-Fi でやり取り)
+
 void openPluginSwitcher() {
-    // 見つかっているゲームから選ぶ (追加データの行は本体と同じタイトル ID なのでまとめる)
+    // 見つかっているゲーム (追加データの行は本体と同じタイトル ID なのでまとめる)
     std::vector<std::pair<uint64_t, std::string>> titles;
     for (auto& t : the().titles) {
         if (t.extdata) continue;
         if (std::none_of(titles.begin(), titles.end(), [&](auto& p) { return p.first == t.titleId; }))
             titles.emplace_back(t.titleId, t.name);
     }
-    if (titles.empty()) {
-        message("ゲームが見つかりません", "3gx を切り替えるゲームが見つかりません。\nゲームを一度起動してセーブしてから、Y で探し直してください。");
-        return;
-    }
-    int c = 0;
-    if (titles.size() > 1) {
-        std::vector<std::string> names;
-        for (auto& p : titles) names.push_back(p.second);
-        c = choose("3gx を切り替えるゲーム", names);
-        if (c < 0) return;
-    }
-    push(std::make_unique<Plugins>(titles[c].first, titles[c].second));
+    // 先頭は「パソコンと Wi-Fi でやり取りする」。そのあとにゲームを並べる
+    std::vector<std::string> names{"パソコンと Wi-Fi でやり取りする"};
+    for (auto& p : titles) names.push_back("切り替える: " + p.second);
+    int c = choose(titles.empty() ? "3gx (ゲームが見つかりません)" : "3gx", names);
+    if (c < 0) return;
+    if (c == 0) { push(makeTransfer()); return; }
+    push(std::make_unique<Plugins>(titles[c - 1].first, titles[c - 1].second));
 }
 
 }  // namespace app
