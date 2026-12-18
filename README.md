@@ -147,6 +147,7 @@ Editor 2 にあったツール (一覧で L を押します):
    cd /c/<リポジトリの場所>/3ds
    make          # YokaiEditor.3dsx と YokaiEditor.cia ができる
    make 3dsx     # Homebrew Launcher 用の .3dsx だけ
+   make YW2_ONLY=1   # 妖怪ウォッチ2 専用版 (YokaiEditorYW2.cia)
    ```
 4. **3DS に入れる**: `YokaiEditor.cia` を SD カードにコピーし、FBI などでインストールします
    (`.3dsx` は `sd:/3ds/` に置けば Homebrew Launcher から起動できます)。
@@ -157,6 +158,17 @@ Editor 2 にあったツール (一覧で L を押します):
   バナーは暗い無地に絵と英字の題字を置いたミニマルな絵で、題字のフォントは Ubuntu (Ubuntu Font Licence、WSL の `/usr/share/fonts/truetype/ubuntu/` にあるもの) です。
   `python tools/make_assets.py 3ds/assets - <Ubuntu フォントのフォルダ>`
 - HOME メニューでアプリを選んだときに鳴る曲 (`3ds/assets/banner.wav`、約 1.9 秒、ステレオ・16 ビット・44.1 kHz) は、このアプリのために作った静かな曲で、`tools/make_banner_sound.py` で作ります。
+
+### 妖怪ウォッチ2 専用版 (YokaiEditorYW2.cia)
+
+妖怪ウォッチ2 (元祖・本家・真打) だけを編集する版です。`make YW2_ONLY=1` で作ります。
+
+- タイトル ID・名前 (「妖怪ウォッチ2 セーブエディタ」)・アイコン (右下に「2」の印) がふつうの版と別なので、両方を並べて入れられます。
+  バナーと曲はふつうの版と同じです。
+- 妖怪ウォッチ3・バスターズのセーブは一覧に出さず、開こうとしても断ります。romfs には 2 の表だけを入れるので、少し小さくなります。
+- バックアップと設定 (テーマなど) は、ふつうの版と同じ `sd:/3ds/YokaiEditor/` を使います。
+- アプリ内の更新は、Releases の `YokaiEditorYW2.cia` を取ってきます。Releases には `YokaiEditor.cia` と `YokaiEditorYW2.cia` の両方を載せてください。
+- アイコンは `python tools/make_smdh.py --yw2 3ds/assets/icon.png 3ds/assets/icon_yw2.smdh` で作ります。
 
 ### 動くバナー (HOME メニューでアプリを選んだときの上画面)
 
