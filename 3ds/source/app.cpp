@@ -475,6 +475,11 @@ const GuidePage kGuidePages[] = {
      "タイトル画面の「更新」(SELECT) で、GitHub に新しい版があるか調べて、そのまま入れ替えられます"
      " (インターネットにつながっている必要があります)。\n\n"
      "入れ替えたあとは、アプリが一度終わります。HOME メニューから起動し直してください。"},
+    {"3gx の切り替え",
+     "タイトル画面の「3gx」(R) で、ゲームごとに使う 3gx プラグインを 1 つ選べます (Luma のプラグインローダー用)。\n"
+     "・luma/plugins/<タイトル ID>/ にある 3gx から 1 つを選び、ほかは名前の後ろに .off を付けて止めます\n"
+     "・SD の 3ds/YokaiEditor/plugins/ に 3gx を入れておくと、X でそこから写して加えられます\n"
+     "・次にゲームを起動したときから変わります"},
 };
 constexpr int kGuideCount = static_cast<int>(sizeof kGuidePages / sizeof kGuidePages[0]);
 
@@ -659,6 +664,7 @@ public:
         the().titles = the().store.scan(log);
         lv.count = static_cast<int>(the().titles.size());
         lv.y = 34; lv.h = 3 * 58; lv.rowH = 58;
+        lv.lrPages = false;     // R は 3gx の切り替えに使う
         lv.drawRow = [](int i, float x, float y, float w, float h, bool sel) {
             const GameTitle& t = the().titles[i];
             Gfx& g = gfx();
@@ -678,6 +684,7 @@ public:
         if ((d & KEY_X) || guideButton().hit()) { push(makeGuide()); return; }
         if ((d & KEY_SELECT) || updateButton().hit()) { checkUpdate(); return; }
         if (themeButton().hit()) { toggleTheme(); return; }
+        if ((d & KEY_R) || pluginButton().hit()) { openPluginSwitcher(); return; }
         if (((d & KEY_A) || picked) && lv.count) {
             the().title = the().titles[lv.cursor];
             push(makeSlotSelect());
@@ -705,7 +712,7 @@ public:
         } else {
             g.text("編集するゲームが見つかりません", 200, 166, 0.55f, color::ink, Center, 350);
         }
-        g.footerHint("A:決定 X:使い方 Y:探し直す SELECT:アップデート START:終了", true);
+        g.footerHint("A:決定 X:使い方 Y:探し直す R:3gx SELECT:更新 START:終了", true);
     }
     void drawBottom() override {
         Gfx& g = gfx();
@@ -722,12 +729,14 @@ public:
         lv.draw();
         guideButton().draw();
         themeButton().draw();
+        pluginButton().draw();
         updateButton().draw();
     }
-    Button guideButton() const { return {4, 208, 100, 28, "使い方 (X)"}; }
+    Button guideButton() const { return {3, 208, 77, 28, "使い方 (X)"}; }
     // 押すたびに明るい / 暗いを切り替える (今と逆の方を書いておく)
-    Button themeButton() const { return {108, 208, 100, 28, ui::color::lightTheme() ? "暗い色にする" : "明るい色にする"}; }
-    Button updateButton() const { return {212, 208, 104, 28, "更新 (SELECT)"}; }
+    Button themeButton() const { return {82, 208, 77, 28, ui::color::lightTheme() ? "暗い色" : "明るい色"}; }
+    Button pluginButton() const { return {161, 208, 77, 28, "3gx (R)"}; }
+    Button updateButton() const { return {240, 208, 77, 28, "更新 (SELECT)"}; }
 private:
     ListView lv;
 };

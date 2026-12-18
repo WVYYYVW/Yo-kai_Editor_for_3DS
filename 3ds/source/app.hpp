@@ -83,6 +83,8 @@ std::unique_ptr<Scene> makeEntryEditor(const yw::EntrySpec* spec, std::vector<ui
 std::unique_ptr<Scene> makePlayer();
 std::unique_ptr<Scene> makeCheatCode();
 std::unique_ptr<Scene> makeBackups();
+// 3gx プラグイン (Luma) の切り替え。ゲームを選んでから、使う 3gx を 1 つ選ぶ
+void openPluginSwitcher();
 // 色のテーマ (明るい / 暗い)。SD の config/theme に残す。読めなければ明るいテーマ
 void loadTheme();
 void toggleTheme();
