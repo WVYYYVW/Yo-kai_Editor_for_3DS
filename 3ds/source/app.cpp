@@ -133,6 +133,12 @@ bool App::openSlot(int slotNo, std::string& err) {
         err = yw::describe(e);
         return false;
     }
+#ifdef YW2_ONLY
+    if (save.body.game != yw::Game::YW2) {
+        err = "妖怪ウォッチ2 のセーブではありません。\n妖怪ウォッチ3・バスターズは、ふつうの版 (YokaiEditor.cia) で編集してください。";
+        return false;
+    }
+#endif
     slot = slotNo;
     originalGame = game;
     dirty = false;
@@ -425,8 +431,12 @@ struct GuidePage { const char* title; const char* body; };
 const GuidePage kGuidePages[] = {
     {"ようこそ",
      "妖怪ウォッチのセーブを、3DS の上で直接編集するアプリです。\n"
+#ifdef YW2_ONLY
+     "この版は 妖怪ウォッチ2 (元祖・本家・真打) 専用です。\n\n"
+#else
      "妖怪ウォッチ2 (元祖・本家・真打)・妖怪ウォッチ3・\n"
      "妖怪ウォッチバスターズ (赤猫団・白犬隊・月兎組) に対応しています。\n\n"
+#endif
      "はじめに、使い方を簡単に説明します。\n"
      "あとから タイトル画面の「使い方」(X) で、いつでも見られます。\n"
      "画面が見にくいときは、タイトル画面のボタンで明るい色と暗い色を切り替えられます。"},
@@ -680,7 +690,7 @@ public:
         // 題字: 字の間を空けた英字と、差し色の細い線
         g.spacedText("YO-KAI EDITOR", 200, 50, 0.95f, color::ink, 4);
         g.rect(184, 88, 32, 2, color::header);
-        g.text("Save editor for YO-KAI WATCH", 200, 98, 0.46f, color::inkSoft, Center);
+        g.text(APP_SUBTITLE, 200, 98, 0.46f, color::inkSoft, Center);
         g.text("by WVYYYVW", 200, 118, 0.4f, color::inkSoft, Center);
         // 選んでいるゲーム
         g.panel(16, 140, 368, 74);

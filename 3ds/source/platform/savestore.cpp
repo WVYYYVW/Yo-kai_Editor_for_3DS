@@ -152,6 +152,7 @@ std::vector<GameTitle> SaveStore::scan(std::string& log) {
             if (fileExists(arch, p)) t.slots.push_back(i);
         }
         FSUSER_CloseArchive(arch);
+#ifndef YW2_ONLY
         // 追加データ (バスターズ 月兎組): ID は固有 ID (タイトル ID の 8〜27 ビット)。"yw" で始まるフォルダに head.yw と game*.yw
         uint32_t extId = static_cast<uint32_t>(id >> 8) & 0xFFFFF;
         FS_Archive ext;
@@ -189,6 +190,7 @@ std::vector<GameTitle> SaveStore::scan(std::string& log) {
                 FSUSER_CloseArchive(ext);
             }
         }
+#endif
         if (!hasHead || t.slots.empty()) continue;            // 妖怪ウォッチのセーブではない
 
         t.name = readTitleName(id, media);
@@ -202,6 +204,10 @@ std::vector<GameTitle> SaveStore::scan(std::string& log) {
             std::snprintf(buf, sizeof buf, "%016llX", static_cast<unsigned long long>(id));
             t.name = buf;
         }
+#ifdef YW2_ONLY
+        // 妖怪ウォッチ2 専用版: 3・バスターズと分かっているゲームは出さない (分からないものは開くときに確かめる)
+        if (t.game == yw::Game::YW3 || t.game == yw::Game::YWB) continue;
+#endif
         if (media == MEDIATYPE_GAME_CARD) t.name += " (カード)";
         found.push_back(t);
         log += t.name + "\n";

@@ -2,16 +2,18 @@
 (Windows でコマンドラインのツールに日本語を渡すと文字コードが崩れることがあるため、ここで作っておく)。
 
 usage: python make_smdh.py <icon.png 48x48> <出力 .smdh>
+       python make_smdh.py --yw2 <icon.png 48x48> <出力 .smdh>   (妖怪ウォッチ2 専用版: 名前・説明を変え、右下に「2」の印を付ける)
        python make_smdh.py --dump <.smdh> <出力 .png>     (確認用: 中の大きいアイコンを PNG に戻す)
 """
 import struct
 import sys
 
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 TITLE = '妖怪ウォッチ セーブエディタ'
 DESCRIPTION = '妖怪ウォッチ2・3・バスターズのセーブを 3DS 上で編集'
 PUBLISHER = 'WVYYYVW'
+BADGE = ''
 
 
 def morton(x, y):
@@ -44,6 +46,19 @@ def utf16(s, nbytes):
     return b + b'\0' * (nbytes - len(b))
 
 
+def badge(img, text):
+    """アイコンの右下に、赤い丸と白い字の印を付ける (専用版を HOME メニューで見分けるため)"""
+    img = img.convert('RGBA').resize((48, 48), Image.LANCZOS)
+    d = ImageDraw.Draw(img)
+    d.ellipse((27, 27, 47, 47), fill=(208, 31, 43, 255), outline=(255, 255, 255, 255), width=2)
+    try:
+        font = ImageFont.truetype('arialbd.ttf', 15)
+    except OSError:
+        font = ImageFont.load_default()
+    d.text((37, 37.5), text, fill=(255, 255, 255, 255), font=font, anchor='mm')
+    return img
+
+
 def make(png, out):
     data = bytearray(b'SMDH' + struct.pack('<HH', 0, 0))
     for _ in range(16):                       # 16 言語ぶん、同じ文字を入れる
@@ -55,6 +70,8 @@ def make(png, out):
     data += struct.pack('<HHfI', 0, 0, 0.0, 0)            # EULA・予約・バナーのフレーム・CEC ID
     data += b'\0' * 8                         # 予約
     img = Image.open(png)
+    if BADGE:
+        img = badge(img, BADGE)
     data += tiled_rgb565(img, 24) + tiled_rgb565(img, 48)
     assert len(data) == 0x36C0, hex(len(data))
     open(out, 'wb').write(data)
@@ -76,5 +93,10 @@ def dump(smdh, out):
 if __name__ == '__main__':
     if sys.argv[1] == '--dump':
         dump(sys.argv[2], sys.argv[3])
+    elif sys.argv[1] == '--yw2':
+        TITLE = '妖怪ウォッチ2 セーブエディタ'
+        DESCRIPTION = '妖怪ウォッチ2 (元祖・本家・真打) のセーブを 3DS 上で編集'
+        BADGE = '2'
+        make(sys.argv[2], sys.argv[3])
     else:
         make(sys.argv[1], sys.argv[2])

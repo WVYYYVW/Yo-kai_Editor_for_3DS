@@ -97,7 +97,12 @@ size_t toString(char* p, size_t sz, size_t n, void* user) {
 }
 
 #endif  // UPD_PARSE_ONLY
+// 専用版 (妖怪ウォッチ2 だけ) は別の名前の CIA を取ってくる (中身もタイトル ID も違うため)
+#ifdef YW2_ONLY
+const char* const kCiaName = "YokaiEditorYW2.cia";
+#else
 const char* const kCiaName = "YokaiEditor.cia";
+#endif
 
 // ---- JSON から欲しい値だけを取り出す (GitHub の答えの形は決まっているので、小さく済ませる) ----
 

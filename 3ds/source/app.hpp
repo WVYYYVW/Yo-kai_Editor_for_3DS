@@ -1,5 +1,12 @@
 // アプリ全体の状態と、画面 (シーン) の切り替え。
 #pragma once
+
+// タイトル画面の副題 (専用版で変わる)
+#ifdef YW2_ONLY
+#define APP_SUBTITLE "Save editor for YO-KAI WATCH 2"
+#else
+#define APP_SUBTITLE "Save editor for YO-KAI WATCH"
+#endif
 #include <map>
 #include <memory>
 #include <string>
