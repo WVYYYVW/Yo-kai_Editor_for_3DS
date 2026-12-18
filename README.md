@@ -224,6 +224,9 @@ docs/   セーブの仕様 (Yo-kai Editor 2 の解析と実セーブでの確認
 - 作者: WVYYYVW
 - 元にしたエディタ: Yo-kai Editor / Yo-kai Editor 2 / Yo-kai Editor 3 / Yo-kai Editor B2 / Yo-kai Editor Getto (togenyan)
 - 妖怪のランク・種族のデータ: [Emerick2/yo-kai-API](https://github.com/Emerick2/yo-kai-API)、[jimmyhillis/yokai-watch](https://github.com/jimmyhillis/yokai-watch)
+- 使った道具: devkitPro (libctru・citro2d・citro3d)、curl、Mbed TLS、zlib
+
+アプリの中では、タイトル画面の L でクレジットを開けます。
 
 ## 参考
 

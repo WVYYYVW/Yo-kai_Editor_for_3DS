@@ -88,6 +88,7 @@ void openPluginSwitcher();
 // 色のテーマ (明るい / 暗い)。SD の config/theme に残す。読めなければ明るいテーマ
 void loadTheme();
 void toggleTheme();
+std::unique_ptr<Scene> makeCredits();   // クレジット (作者・元にしたもの・使った道具・非公式の表記)
 std::unique_ptr<Scene> makeGuide();     // 使い方 (閉じると、初めての起動では出さない印を SD に残す)
 bool guideSeen();                       // 使い方を一度見たか
 
