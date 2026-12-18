@@ -41,6 +41,20 @@ Yo-kai Editor 3 の解析 (`docs/spec_yw3_tabs.md`) に合わせています。�
 
 まだ無いもの: トロフィー、座標・時計、イナホの図鑑、ガシャの予測 (解析は `docs/spec_yw3_gasha.md` にあり)。
 
+## インストール (FBI で QR コードを読み取る)
+
+3DS の FBI で「Remote Install」→「Scan QR Code」を選び、下の QR コードにカメラを向けると、Releases のいちばん新しい CIA をそのままインストールできます。
+
+| ふつうの版 (2・3・バスターズ) | 妖怪ウォッチ2 専用版 |
+| :---: | :---: |
+| ![YokaiEditor.cia の QR コード](docs/images/qr_yokaieditor.png) | ![YokaiEditorYW2.cia の QR コード](docs/images/qr_yokaieditor_yw2.png) |
+| `YokaiEditor.cia` | `YokaiEditorYW2.cia` |
+
+- QR コードの中身は `https://github.com/WVYYYVW/Yo-kai_Editor_for_3DS/releases/latest/download/<ファイル名>` で、新しい版を出しても作り直す必要はありません
+  (Releases の CIA の名前を毎回同じにし、プレリリースにしないこと)
+- 読み取りにくいときは、画面を拡大して QR コードを大きく映してください
+- 一度入れたあとは、アプリのタイトル画面の「更新」(SELECT) で新しい版に入れ替えられます
+
 ## できること
 
 | 画面 | 内容 |
@@ -227,8 +241,6 @@ docs/   セーブの仕様 (Yo-kai Editor 2 の解析と実セーブでの確認
 - 元にしたエディタ: Yo-kai Editor / Yo-kai Editor 2 / Yo-kai Editor 3 / Yo-kai Editor B2 / Yo-kai Editor Getto (togenyan)
 - 妖怪のランク・種族のデータ: [Emerick2/yo-kai-API](https://github.com/Emerick2/yo-kai-API)、[jimmyhillis/yokai-watch](https://github.com/jimmyhillis/yokai-watch)
 - 使った道具: devkitPro (libctru・citro2d・citro3d)、curl、Mbed TLS、zlib
-
-アプリの中では、タイトル画面の L でクレジットを開けます。
 
 ## 参考
 

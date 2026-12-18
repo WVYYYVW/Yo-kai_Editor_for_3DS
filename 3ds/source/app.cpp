@@ -575,57 +575,6 @@ private:
 
 std::unique_ptr<Scene> makeGuide() { return std::make_unique<Guide>(); }
 
-// ---- クレジット (タイトル画面の L) -------------------------------------------------------
-
-namespace {
-struct CreditRow { const char* label; const char* value; };
-const CreditRow kCredits[] = {
-    {"作者", "WVYYYVW"},
-    {"元にしたエディタ", "Yo-kai Editor シリーズ (togenyan)"},
-    {"ランク・種族の表", "Emerick2/yo-kai-API、jimmyhillis/yokai-watch"},
-    {"使った道具", "devkitPro (libctru・citro2d・citro3d)、curl、Mbed TLS、zlib"},
-    {"配布", "github.com/WVYYYVW/Yo-kai_Editor_for_3DS"},
-};
-}  // namespace
-
-class Credits : public Scene {
-public:
-    Button closeButton() const { return {8, 176, 304, 44, "閉じる"}; }
-    void update() override {
-        if ((input().down & (KEY_A | KEY_B | KEY_L | KEY_START)) || closeButton().hit()) done = true;
-    }
-    void drawTop() override {
-        Gfx& g = gfx();
-        g.background(true);
-        g.headerBar("クレジット", "v" APP_VERSION_STR);
-        g.panel(8, 36, 384, 180);
-        // 左に項目 (差し色)、右に中身。入りきらない中身は折り返す
-        float y = 46;
-        for (auto& r : kCredits) {
-            g.text(r.label, 20, y, 0.44f, color::header, Left, 110);
-            auto lines = wrap(r.value, 246, 0.48f);
-            for (size_t i = 0; i < lines.size(); ++i) g.text(lines[i], 136, y + i * 17, 0.48f, color::ink, Left, 246);
-            y += 17 * std::max<size_t>(1, lines.size()) + 10;
-            if (&r != &kCredits[sizeof kCredits / sizeof kCredits[0] - 1]) g.rect(20, y - 6, 360, 1, color::edge);
-        }
-        g.footerHint("A/B:閉じる", true);
-    }
-    void drawBottom() override {
-        Gfx& g = gfx();
-        g.background(false);
-        g.headerBar("このアプリについて", "", false);
-        g.panel(8, 40, 304, 124);
-        auto lines = wrap("非公式のファンメイドのツールです。株式会社レベルファイブ・任天堂とは関係ありません。\n"
-                          "「妖怪ウォッチ」は株式会社レベルファイブの商標です。\n"
-                          "セーブを書き換える前に、自動でバックアップを取ります。",
-                          284, 0.46f);
-        for (size_t i = 0; i < lines.size() && i < 6; ++i) g.text(lines[i], 18, 50 + i * 18, 0.46f, color::ink, Left, 284);
-        closeButton().draw(true, color::gold);
-    }
-};
-
-std::unique_ptr<Scene> makeCredits() { return std::make_unique<Credits>(); }
-
 // ---- 色のテーマ ---------------------------------------------------------------------------
 
 namespace {
@@ -736,7 +685,6 @@ public:
         if ((d & KEY_SELECT) || updateButton().hit()) { checkUpdate(); return; }
         if (themeButton().hit()) { toggleTheme(); return; }
         if ((d & KEY_R) || pluginButton().hit()) { openPluginSwitcher(); return; }
-        if (d & KEY_L) { push(makeCredits()); return; }
         if (((d & KEY_A) || picked) && lv.count) {
             the().title = the().titles[lv.cursor];
             push(makeSlotSelect());
@@ -750,7 +698,7 @@ public:
         g.spacedText("YO-KAI EDITOR", 200, 50, 0.95f, color::ink, 4);
         g.rect(184, 88, 32, 2, color::header);
         g.text(APP_SUBTITLE, 200, 98, 0.46f, color::inkSoft, Center);
-        // 作者ははっきり出す。くわしいクレジットは L で開く
+        // 作者ははっきり出す
         g.text("作者  WVYYYVW", 200, 114, 0.56f, color::ink, Center);
         // 選んでいるゲーム
         g.panel(16, 140, 368, 74);
@@ -765,7 +713,7 @@ public:
         } else {
             g.text("編集するゲームが見つかりません", 200, 166, 0.55f, color::ink, Center, 350);
         }
-        g.footerHint("A:決定 X:使い方 Y:探し直す L:クレジット R:3gx SELECT:更新", true);
+        g.footerHint("A:決定 X:使い方 Y:探し直す R:3gx SELECT:更新", true);
     }
     void drawBottom() override {
         Gfx& g = gfx();
