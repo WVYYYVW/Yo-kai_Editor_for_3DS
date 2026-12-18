@@ -49,6 +49,8 @@ public:
     std::vector<std::string> listBackups(const GameTitle& t);
     // バックアップから戻す (戻す前に今の状態もバックアップする)
     bool restore(const GameTitle& t, const std::string& backupDir, std::string& err);
+    // バックアップを 1 つ消す (listBackups が返したフォルダ。このゲームのバックアップの中にある物だけ消せる)
+    bool deleteBackup(const GameTitle& t, const std::string& backupDir, std::string& err);
 
     static std::string backupRoot(const GameTitle& t);
     // 最後に成功したバックアップのフォルダ (SD の中のパス。例: /3ds/YokaiEditor/backups/<タイトル ID>/<日時>_before-write)

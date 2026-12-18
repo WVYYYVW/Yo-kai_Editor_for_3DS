@@ -362,6 +362,22 @@ std::vector<std::string> SaveStore::listBackups(const GameTitle& t) {
     return out;
 }
 
+bool SaveStore::deleteBackup(const GameTitle& t, const std::string& dir, std::string& err) {
+    // 間違ったフォルダを消さないよう、「このゲームのバックアップの場所/フォルダ名」の形だけを受け付ける
+    std::string root = backupRoot(t) + "/";
+    std::string name = dir.size() > root.size() ? dir.substr(root.size()) : "";
+    if (dir.compare(0, root.size(), root) != 0 || name.empty() || name.find('/') != std::string::npos ||
+        dir.find("..") != std::string::npos) {
+        err = "このバックアップは消せません";
+        return false;
+    }
+    if (!sdmc_ || R_FAILED(FSUSER_DeleteDirectoryRecursively(sdmc_, fsMakePath(PATH_ASCII, dir.c_str())))) {
+        err = "バックアップを消せませんでした (SD カードを確かめてください)";
+        return false;
+    }
+    return true;
+}
+
 // SD の src 以下を、セーブ領域の dir 以下へ書き戻す (存在するファイルのみ上書き)
 static bool restoreTree(FS_Archive sd, const std::string& src, FS_Archive save, const std::u16string& dir, std::string& err) {
     Handle d;

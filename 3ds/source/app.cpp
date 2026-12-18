@@ -466,7 +466,7 @@ const GuidePage kGuidePages[] = {
      "「適用」しただけでは、まだゲームには反映されません。\n"
      "メニューの「保存する」(START) で、ゲームのセーブに書き込みます。\n\n"
      "書き込む前に、今のセーブを SD カードへ自動でバックアップします (3ds/YokaiEditor/backups/)。"
-     "メニューの「バックアップ」から、いつでもその時点に戻せます。"},
+     "メニューの「バックアップ」から、いつでもその時点に戻せます (要らないものは そこで消せます)。"},
     {"気をつけること",
      "・IV は「HP÷2 + ちから + ようりょく + まもり + すばやさ = 40」が正しい形です。合わないと改造と判定されることがあります\n"
      "・分からない値は、変えないのがおすすめです\n"
@@ -1017,8 +1017,53 @@ public:
         lv.clamp();
     }
     PageButtons pageButtons() const { return {layout::pageX, layout::cardY, layout::pageW, layout::pageH}; }
-    Button restoreButton() const { return {3, layout::buttonsY, 154, layout::buttonsH, "これに戻す", lv.count > 0}; }
-    Button backupButton() const { return {163, layout::buttonsY, 154, layout::buttonsH, "今すぐバックアップ"}; }
+    Button restoreButton() const { return {3, layout::buttonsY, 102, layout::buttonsH, "これに戻す", lv.count > 0}; }
+    Button deleteButton() const { return {109, layout::buttonsY, 102, layout::buttonsH, "消す", lv.count > 0}; }
+    Button backupButton() const { return {215, layout::buttonsY, 102, layout::buttonsH, "今すぐバックアップ"}; }
+
+    // バックアップを消す: 選んでいるもの / 新しい 5 個を残して古いもの / すべて
+    void deleteMenu() {
+        if (!lv.count) return;
+        constexpr int kKeep = 5;
+        int c = choose("バックアップを消す",
+                       {"選んでいるものを消す", "新しい " + std::to_string(kKeep) + " 個を残して、古いものを消す", "すべて消す"}, 0,
+                       [this] { drawTop(); });
+        if (c < 0) return;
+        std::vector<std::string> targets;
+        std::string what;
+        if (c == 0) {
+            targets.push_back(list[lv.cursor]);
+            auto [when, why] = backupLabel(list[lv.cursor]);
+            what = "このバックアップを消します。\n\n" + when + " (" + why + ")";
+        } else if (c == 1) {
+            // list は新しい順なので、先頭の kKeep 個を残す
+            for (size_t i = kKeep; i < list.size(); ++i) targets.push_back(list[i]);
+            if (targets.empty()) {
+                message("バックアップを消す", "バックアップは " + std::to_string(list.size()) + " 個なので、消すものはありません。",
+                        [this] { drawTop(); });
+                return;
+            }
+            what = "古いバックアップを " + std::to_string(targets.size()) + " 個消します (新しい " + std::to_string(kKeep) +
+                   " 個は残します)。";
+        } else {
+            targets = list;
+            what = "このゲームのバックアップを、すべて (" + std::to_string(targets.size()) + " 個) 消します。";
+        }
+        if (!confirm("バックアップを消す", what + "\n\n消したバックアップは元に戻せません。消しますか?", [this] { drawTop(); }, true))
+            return;
+        int deleted = 0;
+        std::string err;
+        runWithLoading("バックアップを消しています", [&] {
+            for (auto& dir : targets) {
+                if (!the().store.deleteBackup(the().title, dir, err)) return false;
+                ++deleted;
+            }
+            return true;
+        });
+        reload();
+        if (deleted == static_cast<int>(targets.size())) toast(std::to_string(deleted) + " 個のバックアップを消しました");
+        else message("消せませんでした", std::to_string(deleted) + " 個消したところで止まりました。\n" + err, [this] { drawTop(); });
+    }
 
     void backupNow() {
         std::string dir, err;
@@ -1055,6 +1100,7 @@ public:
         u32 d = input().down;
         if (d & KEY_B) { done = true; return; }
         if ((d & KEY_X) || backupButton().hit()) { backupNow(); return; }
+        if (lv.count && ((d & KEY_Y) || deleteButton().hit())) { deleteMenu(); return; }
         if (lv.count && ((d & KEY_A) || restoreButton().hit() || cardTapped())) {
             lv.flash();
             restore();
@@ -1071,7 +1117,7 @@ public:
             g.text("まだバックアップはありません", 200, 64, 0.5f, color::ink, Center, 370);
         }
         statusLine("保存場所: SD:" + SaveStore::backupRoot(the().title), color::inkSoft);
-        g.footerHint("A:これに戻す X:今すぐバックアップ B:戻る", true);
+        g.footerHint("A:これに戻す Y:消す X:今すぐバックアップ B:戻る", true);
     }
     void drawBottom() override {
         Gfx& g = gfx();
@@ -1085,15 +1131,17 @@ public:
             g.text(when, cx, 44, 0.6f, color::ink, Center, layout::cardW - 16);
             g.text(why, cx, 70, 0.5f, color::inkSoft, Center, layout::cardW - 16);
             g.rect(layout::cardX + 8, 94, layout::cardW - 16, 1, color::stripe);
-            auto lines = wrap("選ぶと、ゲームのセーブをこの時点に戻せます。戻す前に、今のセーブも自動でバックアップします。",
+            auto lines = wrap("選ぶと、ゲームのセーブをこの時点に戻せます。戻す前に、今のセーブも自動でバックアップします。"
+                              "要らなくなったものは「消す」(Y) で消せます。",
                               layout::cardW - 20, 0.44f);
-            for (size_t i = 0; i < lines.size() && i < 4; ++i)
-                g.text(lines[i], layout::cardX + 10, 102 + i * 18, 0.44f, color::ink, Left, layout::cardW - 20);
+            for (size_t i = 0; i < lines.size() && i < 5; ++i)
+                g.text(lines[i], layout::cardX + 10, 100 + i * 16, 0.44f, color::ink, Left, layout::cardW - 20);
         } else {
             g.text("「今すぐバックアップ」で作れます", cx, 100, 0.48f, color::inkSoft, Center, layout::cardW - 16);
         }
         pageButtons().draw();
         restoreButton().draw(false, color::dangerBg);
+        deleteButton().draw(false, color::dangerBg);
         backupButton().draw(false, color::gold);
     }
 private:
